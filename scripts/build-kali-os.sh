@@ -107,13 +107,13 @@ cp "$KEYRING" "$ROOTFS/usr/share/keyrings/kali-archive-keyring.gpg"
 # Essentials, then the desktop, then the hardware/driver layer, then the
 # arsenal. One apt run, so the dependency resolution happens once.
 PKGS_ESSENTIALS="
-p7zip-full unzip zip tar xz-utils zstd curl wget git nano vim sudo
+7zip unzip zip tar xz-utils zstd curl wget git nano vim sudo
 ca-certificates gnupg lsb-release dbus dbus-x11 procps psmisc less
 python3 python3-pip python3-venv net-tools iproute2 iputils-ping
 build-essential pkg-config make cmake file tree rsync
-locales tzdata console-setup htop neofetch bash-completion
+locales tzdata console-setup htop fastfetch bash-completion
 fonts-noto fonts-noto-color-emoji fonts-noto-core fonts-dejavu-core
-fonts-liberation fonts-noto-naskh-arabic fonts-kacst fonts-hosny-amiri
+fonts-liberation fonts-noto-extra fonts-hosny-amiri
 "
 
 PKGS_DESKTOP="
@@ -128,12 +128,12 @@ mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 libgles2
 vulkan-tools libvulkan1 mesa-vulkan-drivers
 pulseaudio pulseaudio-utils alsa-utils
 pciutils usbutils
-box64
+box64 proot
 "
 
 PKGS_ARSENAL="
 nmap sqlmap hydra john gobuster nikto aircrack-ng
-wireshark-common tshark tcpdump netcat-openbsd socat whois dnsutils
+wireshark-common tshark tcpdump netcat-openbsd socat whois bind9-dnsutils
 metasploit-framework
 "
 
