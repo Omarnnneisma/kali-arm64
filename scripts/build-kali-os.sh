@@ -391,11 +391,20 @@ CHROOT
 for m in "${MOUNTS[@]}"; do umount -lf "$m" 2>/dev/null || true; done
 MOUNTS=()
 
-log "compressing with tar | xz -T0 -6"
-tar --numeric-owner --xattrs --xattrs-include='*' -cf - -C "$ROOTFS" . \
-  | xz -T0 -6 -c > "$OUT_DIR/kali-custom-rootfs.tar.xz"
-( cd "$OUT_DIR" && sha256sum kali-custom-rootfs.tar.xz > kali-custom-rootfs.tar.xz.sha256 )
+# One plain tar, then two compressed copies. The phone unpacks zstd several
+# times faster than xz for the same archive, so the app gets a .tar.zst and the
+# .tar.xz stays for people and scripts.
+log "packing the rootfs"
+TARBALL="$WORK/rootfs.tar"
+tar --numeric-owner --xattrs --xattrs-include='*' -cf "$TARBALL" -C "$ROOTFS" .
+log "compressing with xz -T0 -6"
+xz -T0 -6 -c "$TARBALL" > "$OUT_DIR/kali-custom-rootfs.tar.xz"
+log "compressing with zstd -T0 -19"
+zstd -T0 -19 --long=27 -q -f -o "$OUT_DIR/kali-custom-rootfs.tar.zst" "$TARBALL"
+rm -f "$TARBALL"
+( cd "$OUT_DIR" && sha256sum kali-custom-rootfs.tar.xz kali-custom-rootfs.tar.zst \
+    > kali-custom-rootfs.tar.xz.sha256 )
 
 log "done"
-ls -lh "$OUT_DIR/kali-custom-rootfs.tar.xz" "$OUT_DIR/kali-custom-rootfs.tar.xz.sha256"
+ls -lh "$OUT_DIR"/kali-custom-rootfs.tar.*
 cat "$OUT_DIR/kali-custom-rootfs.tar.xz.sha256"
