@@ -141,7 +141,15 @@ log "installing packages (apt inside the chroot)"
 chroot "$ROOTFS" /bin/bash -euo pipefail <<CHROOT
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y --no-install-recommends $PKGS_ESSENTIALS $PKGS_DESKTOP $PKGS_DRIVERS
+# One wrong name would abort the whole install and cost the entire build, so
+# check each one against what this suite actually carries first.
+WANTED="$PKGS_ESSENTIALS $PKGS_DESKTOP $PKGS_DRIVERS"
+KEEP=""; DROP=""
+for p in \$WANTED; do
+  if apt-cache show "\$p" >/dev/null 2>&1; then KEEP="\$KEEP \$p"; else DROP="\$DROP \$p"; fi
+done
+if [ -n "\$DROP" ]; then echo "not in this suite, skipped:\$DROP" >&2; fi
+apt-get install -y --no-install-recommends \$KEEP
 apt-get install -y --no-install-recommends $PKGS_ARSENAL || {
   echo "warning: part of the arsenal failed to install; retrying individually" >&2
   for p in $PKGS_ARSENAL; do
@@ -158,6 +166,14 @@ chroot "$ROOTFS" /bin/bash -euo pipefail <<'CHROOT'
 export DEBIAN_FRONTEND=noninteractive
 for p in cups cups-daemon cups-browsed bluetooth bluez snapd avahi-daemon \
          modemmanager systemd-timesyncd packagekit ufw rsyslog; do
+  # Refuse to remove anything the desktop depends on: apt would happily take
+  # xfce4-session out with it and leave a rootfs that cannot start.
+  plan="$(apt-get -s purge "$p" 2>/dev/null || true)"
+  [ -n "$plan" ] || continue
+  if printf '%s\n' "$plan" | grep -qE '^Remv (xfce4-session|xfce4-panel|xfwm4|xfdesktop4|thunar|xfce4-terminal|xserver-xorg-core|libgl1) '; then
+    echo "keeping $p: removing it would take the desktop with it" >&2
+    continue
+  fi
   apt-get purge -y "$p" >/dev/null 2>&1 || true
 done
 apt-get autoremove -y >/dev/null 2>&1 || true
@@ -352,7 +368,7 @@ CHROOT
 # --- Rust core -------------------------------------------------------------
 if [ -n "$RUST_DIR" ]; then
   log "installing the Rust core from $RUST_DIR"
-  install -d "$ROOTFS/usr/local/bin"
+  install -d "$ROOTFS/usr/local/bin" "$ROOTFS/usr/local/share"
   for b in hw-detect core-supervisor; do
     if [ -f "$RUST_DIR/$b" ]; then
       install -m 0755 "$RUST_DIR/$b" "$ROOTFS/usr/local/bin/$b"
@@ -360,7 +376,6 @@ if [ -n "$RUST_DIR" ]; then
       file "$RUST_DIR/$b" >> "$ROOTFS/usr/local/share/rust-core.txt" 2>/dev/null || true
     fi
   done
-  install -d "$ROOTFS/usr/local/share"
 fi
 
 install -m 0755 "$(dirname "$(readlink -f "$0")")/start-desktop.sh" "$ROOTFS/usr/local/bin/start-desktop.sh"
@@ -376,8 +391,9 @@ CHROOT
 for m in "${MOUNTS[@]}"; do umount -lf "$m" 2>/dev/null || true; done
 MOUNTS=()
 
-log "compressing with tar --numeric-owner --xattrs -cJf"
-tar --numeric-owner --xattrs --xattrs-include='*' -cJf "$OUT_DIR/kali-custom-rootfs.tar.xz" -C "$ROOTFS" .
+log "compressing with tar | xz -T0 -6"
+tar --numeric-owner --xattrs --xattrs-include='*' -cf - -C "$ROOTFS" . \
+  | xz -T0 -6 -c > "$OUT_DIR/kali-custom-rootfs.tar.xz"
 ( cd "$OUT_DIR" && sha256sum kali-custom-rootfs.tar.xz > kali-custom-rootfs.tar.xz.sha256 )
 
 log "done"

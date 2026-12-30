@@ -258,8 +258,8 @@ chmod 0755 "$ARCHIVE_ROOT/bin/wine-custom"
 
 # --- pack -------------------------------------------------------------------
 cd "$ARCHIVE_ROOT"
-log "compressing with xz -T0 -9"
-tar --numeric-owner --xattrs -cJf "$OLDPWD/$OUT_DIR/wine-custom-arm64.tar.xz" .
+log "compressing with tar | xz -T0 -6"
+tar --numeric-owner --xattrs -cf - . | xz -T0 -6 -c > "$OLDPWD/$OUT_DIR/wine-custom-arm64.tar.xz"
 cd "$OLDPWD"
 ( cd "$OUT_DIR" && sha256sum wine-custom-arm64.tar.xz > wine-custom-arm64.tar.xz.sha256 )
 
