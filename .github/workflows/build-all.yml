@@ -36,6 +36,10 @@ env:
   WINE_VERSION: '11.0'
   WINE_ASSET: wine-custom-arm64.tar.xz
   ROOTFS_ASSET: kali-custom-rootfs.tar.xz
+  # This repository is public so the arm64 runners are free. The archives are
+  # the product, so they are published to a separate private repository, and
+  # only through ARTIFACTS_TOKEN, which can write there.
+  ARTIFACTS_REPO: Omarnnneisma/kali-arm64-artifacts
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -52,17 +56,17 @@ jobs:
       - name: Is a Wine archive already published?
         id: check
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.ARTIFACTS_TOKEN }}
         run: |
           set -euo pipefail
           needed=true
           if [ "${{ inputs.force_wine_rebuild }}" != "true" ]; then
-            if gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" \
+            if gh release view "${{ github.ref_name }}" --repo "${{ env.ARTIFACTS_REPO }}" \
                  --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "${WINE_ASSET}"; then
               echo "found ${WINE_ASSET} in release ${{ github.ref_name }}"
               needed=false
-            elif gh release list --repo "${{ github.repository }}" --limit 20 >/dev/null 2>&1 && \
-                 gh api "repos/${{ github.repository }}/releases" --paginate \
+            elif gh release list --repo "${{ env.ARTIFACTS_REPO }}" --limit 20 >/dev/null 2>&1 && \
+                 gh api "repos/${{ env.ARTIFACTS_REPO }}/releases" --paginate \
                    --jq '.[].assets[].name' 2>/dev/null | grep -qx "${WINE_ASSET}"; then
               echo "found ${WINE_ASSET} in an earlier release"
               needed=false
@@ -126,17 +130,17 @@ jobs:
         id: publish
         if: steps.check.outputs.needed == 'true' && (github.event_name == 'push' || inputs.publish != false)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.ARTIFACTS_TOKEN }}
         run: |
           set -euo pipefail
           TAG="${{ github.ref_name }}"
-          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "${{ github.repository }}" \
+          if ! gh release view "$TAG" --repo "${{ env.ARTIFACTS_REPO }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ env.ARTIFACTS_REPO }}" \
               --title "$TAG" --notes "Automated build of the custom Wine and the Kali arm64 rootfs." --draft=false
           fi
-          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber \
+          gh release upload "$TAG" --repo "${{ env.ARTIFACTS_REPO }}" --clobber \
             "out/${WINE_ASSET}" "out/${WINE_ASSET}.sha256"
-          echo "url=$(gh release view "$TAG" --repo "${{ github.repository }}" --json url --jq .url)" >> "$GITHUB_OUTPUT"
+          echo "url=$(gh release view "$TAG" --repo "${{ env.ARTIFACTS_REPO }}" --json url --jq .url)" >> "$GITHUB_OUTPUT"
 
       - name: Upload the Wine archive as a workflow artifact
         if: steps.check.outputs.needed == 'true'
@@ -160,7 +164,7 @@ jobs:
 
       - name: Fetch the Wine archive (built here or already published)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.ARTIFACTS_TOKEN }}
         run: |
           set -euo pipefail
           mkdir -p out
@@ -168,7 +172,7 @@ jobs:
             gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" \
               --name wine-custom-arm64 --dir out
           else
-            gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" \
+            gh release download "${{ github.ref_name }}" --repo "${{ env.ARTIFACTS_REPO }}" \
               --pattern "${WINE_ASSET}*" --dir out --clobber
           fi
           cd out
@@ -236,15 +240,15 @@ jobs:
       - name: Publish the rootfs to this release
         if: github.event_name == 'push' || inputs.publish != false
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.ARTIFACTS_TOKEN }}
         run: |
           set -euo pipefail
           TAG="${{ github.ref_name }}"
-          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "${{ github.repository }}" \
+          if ! gh release view "$TAG" --repo "${{ env.ARTIFACTS_REPO }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ env.ARTIFACTS_REPO }}" \
               --title "$TAG" --notes "Automated build of the custom Wine and the Kali arm64 rootfs."
           fi
-          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber \
+          gh release upload "$TAG" --repo "${{ env.ARTIFACTS_REPO }}" --clobber \
             "out/${ROOTFS_ASSET}" "out/${ROOTFS_ASSET}.sha256"
 
       - name: Upload the rootfs as a workflow artifact
@@ -267,16 +271,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Checksums and release link
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.ARTIFACTS_TOKEN }}
         run: |
           set -euo pipefail
           {
             echo "## Build complete"
             echo
-            echo "Release: $(gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" --json url --jq .url)"
+            echo "Release: $(gh release view "${{ github.ref_name }}" --repo "${{ env.ARTIFACTS_REPO }}" --json url --jq .url)"
             echo
             echo '```'
-            gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" \
+            gh release view "${{ github.ref_name }}" --repo "${{ env.ARTIFACTS_REPO }}" \
               --json assets --jq '.assets[] | "\(.name)  \(.size) bytes  \(.url)"'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
