@@ -1,0 +1,379 @@
+#!/bin/bash
+# Assemble the custom Kali Rolling arm64 rootfs around the custom Wine.
+#
+# Produces, in --out:
+#   kali-custom-rootfs.tar.xz
+#   kali-custom-rootfs.tar.xz.sha256
+#
+# Must run as root on an aarch64 host (debootstrap of an arm64 suite). The
+# GitHub workflow runs it on ubuntu-24.04-arm through sudo.
+#
+# Usage:
+#   build-kali-os.sh --wine wine-custom-arm64.tar.xz [--rust DIR] [--out DIR]
+#                    [--suite kali-rolling] [--mirror URL] [--keep-rootfs]
+set -euo pipefail
+
+SUITE="kali-rolling"
+MIRROR="http://http.kali.org/kali"
+OUT_DIR="out"
+WINE_ARCHIVE=""
+RUST_DIR=""
+KEEP_ROOTFS=0
+ROOTFS_NAME="rootfs"
+
+log()  { printf '\033[1m==> %s\033[0m\n' "$*"; }
+warn() { printf 'warning: %s\n' "$*" >&2; }
+die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --wine)        WINE_ARCHIVE="${2:?}"; shift 2 ;;
+    --rust)        RUST_DIR="${2:?}"; shift 2 ;;
+    --out)         OUT_DIR="${2:?}"; shift 2 ;;
+    --suite)       SUITE="${2:?}"; shift 2 ;;
+    --mirror)      MIRROR="${2:?}"; shift 2 ;;
+    --keep-rootfs) KEEP_ROOTFS=1; shift ;;
+    -h|--help)     sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown option $1" ;;
+  esac
+done
+
+[ "$(id -u)" = "0" ] || die "must run as root"
+[ "$(uname -m)" = "aarch64" ] || die "must run on aarch64 (this builds an arm64 rootfs)"
+[ -n "$WINE_ARCHIVE" ] || die "--wine <wine-custom-arm64.tar.xz> is required"
+[ -f "$WINE_ARCHIVE" ] || die "no such file: $WINE_ARCHIVE"
+
+WORK="$(mktemp -d /var/tmp/kali-rootfs.XXXXXX)"
+ROOTFS="$WORK/$ROOTFS_NAME"
+MOUNTS=()
+
+cleanup() {
+  set +e
+  for m in "${MOUNTS[@]}"; do
+    umount -lf "$m" 2>/dev/null
+  done
+  if [ "$KEEP_ROOTFS" = "1" ]; then
+    warn "rootfs kept at $ROOTFS"
+  else
+    rm -rf "$WORK"
+  fi
+}
+trap cleanup EXIT INT TERM
+
+mkdir -p "$OUT_DIR" "$ROOTFS"
+
+# --- keyring ---------------------------------------------------------------
+log "fetching the Kali archive keyring"
+KEYRING_DIR="$WORK/keyring"
+mkdir -p "$KEYRING_DIR"
+KEYRING_DEB="$WORK/kali-archive-keyring.deb"
+KEYRING_URL="$(curl -sSfL "$MIRROR/dists/$SUITE/main/binary-arm64/Packages.gz" \
+  | gzip -dc | awk '/^Package: kali-archive-keyring$/{f=1} f&&/^Filename: /{print $2; exit}')"
+[ -n "$KEYRING_URL" ] || die "cannot find kali-archive-keyring in $MIRROR"
+curl -sSfL -o "$KEYRING_DEB" "$MIRROR/$KEYRING_URL"
+dpkg-deb -x "$KEYRING_DEB" "$KEYRING_DIR"
+KEYRING="$KEYRING_DIR/usr/share/keyrings/kali-archive-keyring.gpg"
+[ -f "$KEYRING" ] || die "keyring not found inside the package"
+
+# --- bootstrap -------------------------------------------------------------
+log "debootstrap $SUITE arm64 (this is the slow part)"
+debootstrap --arch=arm64 --variant=minbase --keyring="$KEYRING" \
+  --include=ca-certificates,apt-utils,locales,tzdata \
+  "$SUITE" "$ROOTFS" "$MIRROR"
+
+for d in dev dev/pts proc sys run; do
+  mkdir -p "$ROOTFS/$d"
+  mount --bind "/$d" "$ROOTFS/$d"
+  MOUNTS+=("$ROOTFS/$d")
+done
+
+cat > "$ROOTFS/etc/apt/sources.list" <<EOF
+deb $MIRROR $SUITE main contrib non-free non-free-firmware
+deb $MIRROR $SUITE-updates main contrib non-free non-free-firmware
+EOF
+
+cat > "$ROOTFS/etc/apt/apt.conf.d/99custom" <<'EOF'
+APT::Sandbox::User "root";
+APT::Install-Recommends "false";
+APT::Install-Suggests "false";
+Acquire::Languages "none";
+EOF
+
+mkdir -p "$ROOTFS/usr/share/keyrings"
+cp "$KEYRING" "$ROOTFS/usr/share/keyrings/kali-archive-keyring.gpg"
+
+# --- package set -----------------------------------------------------------
+# Essentials, then the desktop, then the hardware/driver layer, then the
+# arsenal. One apt run, so the dependency resolution happens once.
+PKGS_ESSENTIALS="
+p7zip-full unzip zip tar xz-utils zstd curl wget git nano vim sudo
+ca-certificates gnupg lsb-release dbus dbus-x11 procps psmisc less
+python3 python3-pip python3-venv net-tools iproute2 iputils-ping
+build-essential pkg-config make cmake file tree rsync
+locales tzdata console-setup htop neofetch bash-completion
+fonts-noto fonts-noto-color-emoji fonts-noto-core fonts-dejavu-core
+fonts-liberation fonts-noto-naskh-arabic fonts-kacst fonts-hosny-amiri
+"
+
+PKGS_DESKTOP="
+xfce4 xfce4-goodies xfce4-terminal thunar thunar-archive-plugin
+thunar-volman xfce4-taskmanager xfce4-pulseaudio-plugin
+desktop-file-utils shared-mime-info xdg-utils x11-xserver-utils
+xserver-xorg-core xserver-xorg-video-dummy xinit
+"
+
+PKGS_DRIVERS="
+mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 libgles2
+vulkan-tools libvulkan1 mesa-vulkan-drivers
+pulseaudio pulseaudio-utils alsa-utils
+pciutils usbutils
+box64
+"
+
+PKGS_ARSENAL="
+nmap sqlmap hydra john gobuster nikto aircrack-ng
+wireshark-common tshark tcpdump netcat-openbsd socat whois dnsutils
+metasploit-framework
+"
+
+log "installing packages (apt inside the chroot)"
+chroot "$ROOTFS" /bin/bash -euo pipefail <<CHROOT
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y --no-install-recommends $PKGS_ESSENTIALS $PKGS_DESKTOP $PKGS_DRIVERS
+apt-get install -y --no-install-recommends $PKGS_ARSENAL || {
+  echo "warning: part of the arsenal failed to install; retrying individually" >&2
+  for p in $PKGS_ARSENAL; do
+    apt-get install -y --no-install-recommends "\$p" || echo "warning: \$p unavailable" >&2
+  done
+}
+apt-get clean
+rm -rf /var/lib/apt/lists/*
+CHROOT
+
+# --- strip the bloat -------------------------------------------------------
+log "removing daemons and services that cannot work under proot"
+chroot "$ROOTFS" /bin/bash -euo pipefail <<'CHROOT'
+export DEBIAN_FRONTEND=noninteractive
+for p in cups cups-daemon cups-browsed bluetooth bluez snapd avahi-daemon \
+         modemmanager systemd-timesyncd packagekit ufw rsyslog; do
+  apt-get purge -y "$p" >/dev/null 2>&1 || true
+done
+apt-get autoremove -y >/dev/null 2>&1 || true
+# Nothing in this rootfs boots through systemd: proot has no init, and chroot
+# users start the desktop with start-desktop.sh.
+rm -f /etc/systemd/system/multi-user.target.wants/* 2>/dev/null || true
+mkdir -p /etc/systemd/system
+ln -sfn /dev/null /etc/systemd/system/systemd-remount-fs.service 2>/dev/null || true
+CHROOT
+
+# --- system configuration --------------------------------------------------
+log "writing system configuration"
+cat > "$ROOTFS/etc/hosts" <<'EOF'
+127.0.0.1 localhost kali
+::1       localhost ip6-localhost
+EOF
+cat > "$ROOTFS/etc/resolv.conf" <<'EOF'
+nameserver 1.1.1.1
+nameserver 8.8.8.8
+nameserver 9.9.9.9
+EOF
+chmod 0644 "$ROOTFS/etc/resolv.conf"
+
+install -d -m 1777 "$ROOTFS/tmp" "$ROOTFS/var/tmp"
+install -d -m 0755 "$ROOTFS/dev/shm"
+
+cat > "$ROOTFS/etc/sysctl.d/99-kali-mobile.conf" <<'EOF'
+vm.swappiness = 60
+vm.vfs_cache_pressure = 50
+vm.dirty_ratio = 15
+vm.dirty_background_ratio = 5
+fs.file-max = 262144
+fs.inotify.max_user_watches = 131072
+net.core.somaxconn = 1024
+net.ipv4.tcp_fastopen = 3
+kernel.sched_autogroup_enabled = 0
+EOF
+
+chroot "$ROOTFS" /bin/bash -euo pipefail <<'CHROOT'
+sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+sed -i 's/^# *ar_EG.UTF-8 UTF-8/ar_EG.UTF-8 UTF-8/' /etc/locale.gen
+locale-gen
+update-locale LANG=en_US.UTF-8 LANGUAGE=en_US:en
+echo "LANG=en_US.UTF-8" > /etc/environment
+echo "LC_ALL=en_US.UTF-8" >> /etc/environment
+echo "XDG_RUNTIME_DIR=/tmp/runtime-root" >> /etc/environment
+CHROOT
+
+# --- desktop: dark, quiet, no animations -----------------------------------
+log "tuning XFCE"
+install -d "$ROOTFS/etc/xdg/xfce4" "$ROOTFS/etc/skel/.config/xfce4/xfconf/xfce-perchannel-xml"
+
+cat > "$ROOTFS/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfwm4" version="1.0">
+  <property name="general" type="empty">
+    <property name="use_compositing" type="bool" value="false"/>
+    <property name="frame_opacity" type="int" value="100"/>
+    <property name="move_opacity" type="int" value="100"/>
+    <property name="popup_opacity" type="int" value="100"/>
+    <property name="resize_opacity" type="int" value="100"/>
+    <property name="show_frame_shadow" type="bool" value="false"/>
+    <property name="show_popup_shadow" type="bool" value="false"/>
+    <property name="cycle_preview" type="bool" value="false"/>
+    <property name="box_move" type="bool" value="false"/>
+    <property name="box_resize" type="bool" value="false"/>
+    <property name="theme" type="string" value="Kali-Dark"/>
+    <property name="title_font" type="string" value="Noto Sans 10"/>
+  </property>
+</channel>
+EOF
+
+cat > "$ROOTFS/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xsettings" version="1.0">
+  <property name="Net" type="empty">
+    <property name="ThemeName" type="string" value="Kali-Dark"/>
+    <property name="IconThemeName" type="string" value="Flat-Remix-Blue-Dark"/>
+  </property>
+  <property name="Xft" type="empty">
+    <property name="DPI" type="int" value="-1"/>
+    <property name="Antialias" type="int" value="1"/>
+    <property name="HintStyle" type="string" value="hintslight"/>
+    <property name="RGBA" type="string" value="rgb"/>
+  </property>
+</channel>
+EOF
+
+# No compositor, no splash, no session restore: the desktop must appear fast.
+cat > "$ROOTFS/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-session" version="1.0">
+  <property name="general" type="empty">
+    <property name="SaveOnExit" type="bool" value="false"/>
+    <property name="AutoSave" type="bool" value="false"/>
+    <property name="SessionName" type="string" value="Default"/>
+  </property>
+  <property name="splash" type="empty">
+    <property name="Engine" type="string" value="none"/>
+  </property>
+</channel>
+EOF
+
+for d in "$ROOTFS/root" "$ROOTFS/etc/skel"; do
+  install -d "$d/.config/xfce4/xfconf/xfce-perchannel-xml"
+  cp "$ROOTFS/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/"*.xml \
+     "$d/.config/xfce4/xfconf/xfce-perchannel-xml/" 2>/dev/null || true
+done
+
+cat > "$ROOTFS/usr/local/bin/xfce-dpi-autoset" <<'EOF'
+#!/bin/sh
+# Pick a font DPI from the actual screen size so the desktop is readable on a
+# phone panel without touching it by hand.
+conf="$HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml"
+[ -f "$conf" ] || exit 0
+dpi=$(/usr/local/bin/hw-detect --dpi 2>/dev/null || echo 0)
+[ "${dpi:-0}" -gt 0 ] 2>/dev/null || exit 0
+sed -i "s|<property name=\"DPI\" type=\"int\" value=\"[0-9-]*\"/>|<property name=\"DPI\" type=\"int\" value=\"$dpi\"/>|" "$conf"
+EOF
+chmod 0755 "$ROOTFS/usr/local/bin/xfce-dpi-autoset"
+
+# --- Wine, hidden and transparent -----------------------------------------
+log "installing the custom Wine"
+install -d "$ROOTFS/opt/wine-custom"
+tar -C "$ROOTFS/opt/wine-custom" --numeric-owner -xJf "$WINE_ARCHIVE"
+
+chroot "$ROOTFS" /bin/bash -euo pipefail <<'CHROOT'
+set -e
+WINE_ROOT=/opt/wine-custom
+[ -x "$WINE_ROOT/wine/bin/wine" ] || { echo "wine tree missing at $WINE_ROOT" >&2; exit 1; }
+mkdir -p /opt/wine-custom/bin
+ln -sf /opt/wine-custom/wine/bin/wine /opt/wine-custom/bin/wine
+ln -sf /opt/wine-custom/wine/bin/wineboot /opt/wine-custom/bin/wineboot 2>/dev/null || true
+chmod 0755 /opt/wine-custom/wine-env.sh
+# A base prefix, created once at build time so the first .exe a user opens does
+# not pay for wineboot.
+export HOME=/root
+. /opt/wine-custom/wine-env.sh
+WINEPREFIX=/opt/wine-custom/prefix WINEDLLOVERRIDES="mscoree,mshtml=" \
+  /opt/wine-custom/wine/bin/wineboot -u >/dev/null 2>&1 || \
+  echo "warning: wineboot did not complete at build time; it will run on first use" >&2
+chmod -R a+rX /opt/wine-custom/prefix 2>/dev/null || true
+CHROOT
+
+# --- binfmt_misc and the .exe association ---------------------------------
+log "registering .exe handling (binfmt_misc + Thunar)"
+install -m 0755 "$(dirname "$(readlink -f "$0")")/exe-launcher" "$ROOTFS/usr/local/bin/exe-launcher"
+install -m 0644 "$(dirname "$(readlink -f "$0")")/binfmt-wine.conf" "$ROOTFS/usr/lib/binfmt.d/wine.conf" 2>/dev/null || {
+  install -d "$ROOTFS/usr/lib/binfmt.d"
+  install -m 0644 "$(dirname "$(readlink -f "$0")")/binfmt-wine.conf" "$ROOTFS/usr/lib/binfmt.d/wine.conf"
+}
+install -m 0755 "$(dirname "$(readlink -f "$0")")/register-binfmt.sh" "$ROOTFS/usr/local/bin/register-binfmt.sh"
+
+# A handler with NoDisplay=true: .exe opens in Wine, nothing appears in the
+# menus.
+install -d "$ROOTFS/usr/share/applications"
+cat > "$ROOTFS/usr/share/applications/wine-exe.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Windows program
+Exec=/usr/local/bin/exe-launcher %f
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;
+NoDisplay=true
+Terminal=false
+Categories=Utility;
+EOF
+
+cat > "$ROOTFS/usr/share/mime/packages/wine-exe.xml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-ms-dos-executable">
+    <comment>Windows executable</comment>
+    <magic priority="60">
+      <match value="MZ" type="string" offset="0"/>
+    </magic>
+    <glob pattern="*.exe"/>
+  </mime-type>
+</mime-info>
+EOF
+
+chroot "$ROOTFS" /bin/bash -euo pipefail <<'CHROOT'
+update-mime-database /usr/share/mime >/dev/null 2>&1 || true
+update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+xdg-mime default wine-exe.desktop application/x-ms-dos-executable 2>/dev/null || true
+CHROOT
+
+# --- Rust core -------------------------------------------------------------
+if [ -n "$RUST_DIR" ]; then
+  log "installing the Rust core from $RUST_DIR"
+  install -d "$ROOTFS/usr/local/bin"
+  for b in hw-detect core-supervisor; do
+    if [ -f "$RUST_DIR/$b" ]; then
+      install -m 0755 "$RUST_DIR/$b" "$ROOTFS/usr/local/bin/$b"
+      # Static-ish: keep a copy of what it links against for the record.
+      file "$RUST_DIR/$b" >> "$ROOTFS/usr/local/share/rust-core.txt" 2>/dev/null || true
+    fi
+  done
+  install -d "$ROOTFS/usr/local/share"
+fi
+
+install -m 0755 "$(dirname "$(readlink -f "$0")")/start-desktop.sh" "$ROOTFS/usr/local/bin/start-desktop.sh"
+
+# --- finish ----------------------------------------------------------------
+log "cleaning up inside the rootfs"
+chroot "$ROOTFS" /bin/bash -euo pipefail <<'CHROOT'
+rm -rf /root/.cache /tmp/* /var/tmp/* 2>/dev/null || true
+apt-get clean
+rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb 2>/dev/null || true
+CHROOT
+
+for m in "${MOUNTS[@]}"; do umount -lf "$m" 2>/dev/null || true; done
+MOUNTS=()
+
+log "compressing with tar --numeric-owner --xattrs -cJf"
+tar --numeric-owner --xattrs --xattrs-include='*' -cJf "$OUT_DIR/kali-custom-rootfs.tar.xz" -C "$ROOTFS" .
+( cd "$OUT_DIR" && sha256sum kali-custom-rootfs.tar.xz > kali-custom-rootfs.tar.xz.sha256 )
+
+log "done"
+ls -lh "$OUT_DIR/kali-custom-rootfs.tar.xz" "$OUT_DIR/kali-custom-rootfs.tar.xz.sha256"
+cat "$OUT_DIR/kali-custom-rootfs.tar.xz.sha256"

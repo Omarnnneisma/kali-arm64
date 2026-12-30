@@ -1,0 +1,46 @@
+#!/bin/sh
+# exe-launcher — the handler binfmt_misc calls for a Windows binary.
+#
+# Nothing in the desktop or the menus points at Wine. A .exe is registered with
+# binfmt_misc as a foreign executable, so running ./app.exe from a shell, or
+# double-clicking it in Thunar, lands here and the program starts through
+# Box64 + the custom Wine, in a prefix that already exists.
+#
+# Invoked as:  exe-launcher /path/to/app.exe [args...]
+set -e
+
+WINE_ROOT="${WINE_ROOT:-/opt/wine-custom}"
+LOG="${EXE_LAUNCHER_LOG:-/var/log/exe-launcher.log}"
+
+if [ ! -x "$WINE_ROOT/wine/bin/wine" ]; then
+  echo "exe-launcher: Wine is not installed at $WINE_ROOT" >&2
+  exit 127
+fi
+
+. "$WINE_ROOT/wine-env.sh"
+
+exe="$1"
+[ -n "$exe" ] || { echo "usage: exe-launcher <file.exe> [args...]" >&2; exit 2; }
+shift || true
+
+# Windows programs are happiest with their own directory as the working
+# directory and a Windows-style path.
+dir=$(cd "$(dirname "$exe")" && pwd)
+base=$(basename "$exe")
+
+# A first run needs a prefix; wineboot writes it once, then it is reused.
+if [ ! -f "$WINEPREFIX/system.reg" ]; then
+  {
+    echo "exe-launcher: creating the Wine prefix at $WINEPREFIX"
+  } >> "$LOG" 2>/dev/null || true
+  WINEDLLOVERRIDES="mscoree,mshtml=" "$WINE_ROOT/wine/bin/wineboot" -u >>"$LOG" 2>&1 || true
+fi
+
+# x86/x86_64 Windows binaries need the translator; arm64 ones do not.
+case "$(head -c 2 "$exe" 2>/dev/null)" in
+  MZ) ;;
+  *) echo "exe-launcher: $exe is not a Windows executable" >&2; exit 2 ;;
+esac
+
+cd "$dir"
+exec "$WINE_ROOT/wine/bin/wine" "$base" "$@"

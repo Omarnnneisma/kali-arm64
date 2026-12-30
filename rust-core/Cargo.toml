@@ -1,0 +1,28 @@
+[package]
+name = "kali-core"
+version = "1.0.0"
+edition = "2021"
+description = "Hardware detection and process supervision for the Kali arm64 phone rootfs"
+license = "MIT"
+
+[lib]
+name = "kali_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hw-detect"
+path = "src/bin/hw_detect_main.rs"
+
+[[bin]]
+name = "core-supervisor"
+path = "src/bin/core_supervisor_main.rs"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,232 @@
+name: build-all
+
+# Builds the custom Wine (only when it is not already in a release), assembles
+# the Kali Rolling arm64 rootfs around it, and publishes both archives with
+# their checksums to this private repository's Releases.
+#
+# Trigger: push a tag (v*) or run it by hand.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      force_wine_rebuild:
+        description: 'Rebuild Wine even if a wine-custom-arm64.tar.xz asset already exists'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-all-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WINE_VERSION: '11.0'
+  WINE_ASSET: wine-custom-arm64.tar.xz
+  ROOTFS_ASSET: kali-custom-rootfs.tar.xz
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Wine. Reused from an existing release asset unless a rebuild is forced.
+  # ---------------------------------------------------------------------------
+  build-wine:
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      built: ${{ steps.check.outputs.needed }}
+      asset_url: ${{ steps.publish.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is a Wine archive already published?
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          needed=true
+          if [ "${{ inputs.force_wine_rebuild }}" != "true" ]; then
+            if gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" \
+                 --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "${WINE_ASSET}"; then
+              echo "found ${WINE_ASSET} in release ${{ github.ref_name }}"
+              needed=false
+            elif gh release list --repo "${{ github.repository }}" --limit 20 >/dev/null 2>&1 && \
+                 gh api "repos/${{ github.repository }}/releases" --paginate \
+                   --jq '.[].assets[].name' 2>/dev/null | grep -qx "${WINE_ASSET}"; then
+              echo "found ${WINE_ASSET} in an earlier release"
+              needed=false
+            fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Wine source tarball
+        if: steps.check.outputs.needed == 'true'
+        uses: actions/cache@v4
+        with:
+          path: cache
+          key: wine-src-${{ env.WINE_VERSION }}-${{ hashFiles('scripts/build-wine.sh') }}
+          restore-keys: |
+            wine-src-${{ env.WINE_VERSION }}-
+
+      - name: Install build dependencies
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gcc g++ gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 \
+            flex bison pkg-config gettext autoconf \
+            libx11-dev libxext-dev libxrender-dev libxfixes-dev libxi-dev \
+            libxrandr-dev libxcomposite-dev libxcursor-dev libxinerama-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libfreetype-dev libfontconfig-dev libpulse-dev libasound2-dev \
+            libgl-dev libegl-dev libvulkan-dev \
+            libgnutls28-dev libssl-dev libxml2-dev libpng-dev libjpeg-dev \
+            xz-utils file
+
+      - name: Build Wine
+        if: steps.check.outputs.needed == 'true'
+        env:
+          JOBS: '4'
+        run: |
+          set -euo pipefail
+          mkdir -p cache
+          bash scripts/build-wine.sh --jobs 4 --cache-dir cache --out-dir out
+
+      - name: Publish the Wine archive to this release
+        id: publish
+        if: steps.check.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.ref_name }}"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ github.repository }}" \
+              --title "$TAG" --notes "Automated build of the custom Wine and the Kali arm64 rootfs." --draft=false
+          fi
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber \
+            "out/${WINE_ASSET}" "out/${WINE_ASSET}.sha256"
+          echo "url=$(gh release view "$TAG" --repo "${{ github.repository }}" --json url --jq .url)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the Wine archive as a workflow artifact
+        if: steps.check.outputs.needed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wine-custom-arm64
+          path: |
+            out/${{ env.WINE_ASSET }}
+            out/${{ env.WINE_ASSET }}.sha256
+          retention-days: 30
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 2. Rootfs. Needs the Wine archive, either from this run or from a release.
+  # ---------------------------------------------------------------------------
+  build-kali-rootfs:
+    needs: build-wine
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the Wine archive (built here or already published)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          if [ "${{ needs.build-wine.outputs.built }}" = "true" ]; then
+            gh run download "${{ github.run_id }}" --repo "${{ github.repository }}" \
+              --name wine-custom-arm64 --dir out
+          else
+            gh release download "${{ github.ref_name }}" --repo "${{ github.repository }}" \
+              --pattern "${WINE_ASSET}*" --dir out --clobber
+          fi
+          cd out
+          sha256sum -c "${WINE_ASSET}.sha256"
+          cd ..
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            debootstrap qemu-user-static binfmt-support \
+            curl ca-certificates xz-utils zstd rsync \
+            rustup gcc-aarch64-linux-gnu
+
+      - name: Build the Rust core for aarch64
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          rustup target add aarch64-unknown-linux-gnu
+          cargo build --manifest-path rust-core/Cargo.toml --release \
+            --target aarch64-unknown-linux-gnu
+          mkdir -p out/rust
+          cp rust-core/target/aarch64-unknown-linux-gnu/release/hw-detect out/rust/
+          cp rust-core/target/aarch64-unknown-linux-gnu/release/core-supervisor out/rust/ 2>/dev/null || true
+          ls -l out/rust
+
+      - name: Assemble the Kali rootfs
+        env:
+          KALI_SUITE: kali-rolling
+          KALI_MIRROR: http://http.kali.org/kali
+        run: |
+          set -euo pipefail
+          sudo -E bash scripts/build-kali-os.sh \
+            --wine out/${WINE_ASSET} \
+            --rust out/rust \
+            --out out
+
+      - name: Publish the rootfs to this release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ github.ref_name }}"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ github.repository }}" \
+              --title "$TAG" --notes "Automated build of the custom Wine and the Kali arm64 rootfs."
+          fi
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber \
+            "out/${ROOTFS_ASSET}" "out/${ROOTFS_ASSET}.sha256"
+
+      - name: Upload the rootfs as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kali-custom-rootfs
+          path: |
+            out/${{ env.ROOTFS_ASSET }}
+            out/${{ env.ROOTFS_ASSET }}.sha256
+          retention-days: 30
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 3. Summary, so the run page shows both checksums.
+  # ---------------------------------------------------------------------------
+  summarize:
+    needs: [build-wine, build-kali-rootfs]
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checksums and release link
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Build complete"
+            echo
+            echo "Release: $(gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" --json url --jq .url)"
+            echo
+            echo '```'
+            gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" \
+              --json assets --jq '.assets[] | "\(.name)  \(.size) bytes  \(.url)"'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

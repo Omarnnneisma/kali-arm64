@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0
+config KALI_TOPOLOGY
+	tristate "Kali topology reporter"
+	depends on RUST
+	help
+	  A small Rust module that reports the phone's CPU topology to
+	  userspace through /sys/kernel/kali_topology. Used by the desktop
+	  session to pin heavy processes to the performance cluster.
+
+	  To compile this as a module, choose M here: the module will be
+	  called kali_topology.
