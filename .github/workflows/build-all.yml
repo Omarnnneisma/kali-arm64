@@ -20,12 +20,16 @@ on:
         description: 'Runner label. ubuntu-24.04-arm is native arm64 (fast); ubuntu-24.04 falls back to cross-compiling and QEMU'
         type: string
         default: 'ubuntu-24.04-arm'
+      publish:
+        description: 'Upload the archives to the release. Turn off to keep a run as artifacts only'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-all-${{ github.ref }}
+  group: build-all-${{ github.ref }}-${{ inputs.runner || 'default' }}
   cancel-in-progress: false
 
 env:
@@ -120,7 +124,7 @@ jobs:
 
       - name: Publish the Wine archive to this release
         id: publish
-        if: steps.check.outputs.needed == 'true'
+        if: steps.check.outputs.needed == 'true' && (github.event_name == 'push' || inputs.publish != false)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -230,6 +234,7 @@ jobs:
           sudo umount -lf "$ROOTFS_DIR/proc" || true
 
       - name: Publish the rootfs to this release
+        if: github.event_name == 'push' || inputs.publish != false
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
