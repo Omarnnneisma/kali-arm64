@@ -39,7 +39,35 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" = "0" ] || die "must run as root"
-[ "$(uname -m)" = "aarch64" ] || die "must run on aarch64 (this builds an arm64 rootfs)"
+
+# On an aarch64 host this is a plain debootstrap. On x86_64 the same work runs
+# under qemu-user: binfmt hands every arm64 binary to qemu-aarch64-static, so
+# debootstrap's second stage, apt and every chroot below behave normally.
+HOST_ARCH="$(uname -m)"
+EMULATED=0
+case "$HOST_ARCH" in
+  aarch64|arm64) ;;
+  x86_64|amd64)  EMULATED=1 ;;
+  *) die "unsupported host architecture $HOST_ARCH" ;;
+esac
+
+register_arm64_binfmt() {
+  command -v qemu-aarch64-static >/dev/null 2>&1 \
+    || die "qemu-aarch64-static is missing (apt-get install qemu-user-static)"
+  if [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+    return 0
+  fi
+  mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc 2>/dev/null || true
+  if command -v update-binfmts >/dev/null 2>&1; then
+    update-binfmts --enable qemu-aarch64 2>/dev/null || true
+  fi
+  if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+    printf '%s' ':qemu-aarch64:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/bin/qemu-aarch64-static:F' \
+      > /proc/sys/fs/binfmt_misc/register 2>/dev/null || true
+  fi
+  [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] \
+    || die "cannot register arm64 binfmt; the emulated build needs it"
+}
 [ -n "$WINE_ARCHIVE" ] || die "--wine <wine-custom-arm64.tar.xz> is required"
 [ -f "$WINE_ARCHIVE" ] || die "no such file: $WINE_ARCHIVE"
 
@@ -76,10 +104,20 @@ KEYRING="$KEYRING_DIR/usr/share/keyrings/kali-archive-keyring.gpg"
 [ -f "$KEYRING" ] || die "keyring not found inside the package"
 
 # --- bootstrap -------------------------------------------------------------
-log "debootstrap $SUITE arm64 (this is the slow part)"
-debootstrap --arch=arm64 --variant=minbase --keyring="$KEYRING" \
-  --include=ca-certificates,apt-utils,locales,tzdata \
-  "$SUITE" "$ROOTFS" "$MIRROR"
+if [ "$EMULATED" = "1" ]; then
+  register_arm64_binfmt
+  log "debootstrap $SUITE arm64 under qemu (this is the slow part)"
+  debootstrap --arch=arm64 --variant=minbase --keyring="$KEYRING" --foreign \
+    --include=ca-certificates,apt-utils,locales,tzdata \
+    "$SUITE" "$ROOTFS" "$MIRROR"
+  install -m 0755 "$(command -v qemu-aarch64-static)" "$ROOTFS/usr/bin/qemu-aarch64-static"
+  chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
+else
+  log "debootstrap $SUITE arm64 (this is the slow part)"
+  debootstrap --arch=arm64 --variant=minbase --keyring="$KEYRING" \
+    --include=ca-certificates,apt-utils,locales,tzdata \
+    "$SUITE" "$ROOTFS" "$MIRROR"
+fi
 
 for d in dev dev/pts proc sys run; do
   mkdir -p "$ROOTFS/$d"

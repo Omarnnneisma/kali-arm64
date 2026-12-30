@@ -30,6 +30,7 @@ USE_LTO=0
 WITH_GSTREAMER=0
 KEEP_BUILD=0
 DO_STRIP=1
+FORCE_NATIVE=0
 TARGET_TRIPLET="aarch64-linux-gnu"
 PREFIX_IN_ARCHIVE="wine"
 
@@ -54,6 +55,7 @@ while [ $# -gt 0 ]; do
     --with-gstreamer) WITH_GSTREAMER=1; shift ;;
     --keep-build)     KEEP_BUILD=1; shift ;;
     --no-strip)       DO_STRIP=0; shift ;;
+    --force-native)   FORCE_NATIVE=1; shift ;;
     -h|--help)        usage ;;
     *) die "unknown option $1 (try --help)" ;;
   esac
@@ -61,11 +63,19 @@ done
 
 # --- host detection ---------------------------------------------------------
 HOST_ARCH="$(uname -m)"
+if [ "$FORCE_NATIVE" = "1" ]; then
+  # Set when this script is re-entered inside an arm64 chroot under qemu: the
+  # kernel still reports the host's architecture, but everything built here is
+  # aarch64, so a native build is the correct mode.
+  BUILD_MODE="native"
+  HOST_ARCH="aarch64 (emulated)"
+else
 case "$HOST_ARCH" in
   aarch64|arm64) BUILD_MODE="native" ;;
   x86_64|amd64)  BUILD_MODE="cross" ;;
   *) die "unsupported host architecture $HOST_ARCH; aarch64 or x86_64 only" ;;
 esac
+fi
 log "host $HOST_ARCH, target aarch64, mode $BUILD_MODE, jobs $JOBS"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/wine-build.XXXXXX")"

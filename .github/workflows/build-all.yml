@@ -97,7 +97,8 @@ jobs:
             libfreetype-dev libfontconfig-dev libpulse-dev libasound2-dev \
             libgl-dev libegl-dev libvulkan-dev \
             libgnutls28-dev libssl-dev libxml2-dev libpng-dev libjpeg-dev \
-            xz-utils file
+            debootstrap qemu-user-static binfmt-support \
+            xz-utils zstd file
 
       - name: Build Wine
         if: steps.check.outputs.needed == 'true'
@@ -106,7 +107,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p cache
-          bash scripts/build-wine.sh --jobs 4 --cache-dir cache --out-dir out
+          if [ "$(uname -m)" = "x86_64" ]; then
+            # No arm64 runner available: build the same thing inside an arm64
+            # chroot under qemu. Slower, but it cannot be blocked by arm64
+            # capacity.
+            sudo -E bash scripts/build-wine-in-qemu.sh --jobs 4 --cache-dir cache --out-dir out
+          else
+            bash scripts/build-wine.sh --jobs 4 --cache-dir cache --out-dir out
+          fi
 
       - name: Smoke test the Wine build
         if: steps.check.outputs.needed == 'true'
