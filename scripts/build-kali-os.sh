@@ -94,6 +94,7 @@ EOF
 
 cat > "$ROOTFS/etc/apt/apt.conf.d/99custom" <<'EOF'
 APT::Sandbox::User "root";
+Dpkg::Options { "--path-exclude=/usr/share/doc/*"; "--path-exclude=/usr/share/man/*"; "--path-exclude=/usr/share/locale/*/LC_MESSAGES/*.mo"; };
 APT::Install-Recommends "false";
 APT::Install-Suggests "false";
 Acquire::Languages "none";
@@ -341,6 +342,11 @@ chroot "$ROOTFS" /bin/bash -euo pipefail <<'CHROOT'
 update-mime-database /usr/share/mime >/dev/null 2>&1 || true
 update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 xdg-mime default wine-exe.desktop application/x-ms-dos-executable 2>/dev/null || true
+# Build the font, icon and linker caches now rather than on the phone's first
+# start: that is most of the difference between a slow and a quick session.
+fc-cache -f >/dev/null 2>&1 || true
+gtk-update-icon-cache -f -t /usr/share/icons/* >/dev/null 2>&1 || true
+ldconfig 2>/dev/null || true
 CHROOT
 
 # --- Rust core -------------------------------------------------------------

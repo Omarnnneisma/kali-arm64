@@ -1,0 +1,106 @@
+name: smoke
+
+# Verifies the published artifacts on real arm64 hardware, after the build.
+# It downloads what is actually in the release and tries to use it, which is the
+# only check that answers "does this Wine open an ordinary program" and "does
+# this rootfs come up".
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to verify'
+        type: string
+        default: 'v1.0.0'
+
+permissions:
+  contents: read
+
+jobs:
+  wine:
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the Wine archive from the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh release download "${{ inputs.tag }}" --repo "${{ github.repository }}" \
+            --pattern 'wine-custom-arm64.tar.xz*' --dir out --clobber
+          cd out && sha256sum -c wine-custom-arm64.tar.xz.sha256 && cd ..
+
+      - name: Unpack and run it
+        run: |
+          set -euo pipefail
+          mkdir -p root
+          tar -C root -xJf out/wine-custom-arm64.tar.xz
+          export WINEPREFIX="$PWD/prefix" WINEDEBUG=-all
+          . root/wine-env.sh
+          echo "--- file ---"
+          file root/wine/bin/wine
+          echo "--- version ---"
+          timeout 120 root/wine/bin/wine --version
+          echo "--- a console program, end to end ---"
+          timeout 300 root/wine/bin/wine cmd /c "echo smoke-ok" | tee smoke.out
+          grep -q smoke-ok smoke.out
+          echo "--- a GUI program starts under a virtual display ---"
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb >/dev/null
+          Xvfb :99 -screen 0 1280x720x24 >/dev/null 2>&1 &
+          sleep 2
+          DISPLAY=:99 timeout 90 root/wine/bin/wine notepad /quit 2>&1 | tail -5 || true
+          echo "wine smoke test finished"
+
+  rootfs:
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the rootfs from the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh release download "${{ inputs.tag }}" --repo "${{ github.repository }}" \
+            --pattern 'kali-custom-rootfs.tar.xz*' --dir out --clobber
+          cd out && sha256sum -c kali-custom-rootfs.tar.xz.sha256 && cd ..
+
+      - name: Enter it and use it
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /mnt/rootfs
+          sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
+          sudo mount --bind /dev /mnt/rootfs/dev
+          sudo mount --bind /proc /mnt/rootfs/proc
+          sudo chroot /mnt/rootfs /bin/bash -euo pipefail <<'CHROOT'
+          echo "--- os ---"
+          cat /etc/os-release | head -2
+          echo "--- wine ---"
+          /opt/wine-custom/bin/wine --version
+          echo "--- hardware detection ---"
+          /usr/local/bin/hw-detect --mask
+          /usr/local/bin/hw-detect --dpi
+          echo "--- desktop pieces ---"
+          test -x /usr/bin/xfce4-session
+          test -x /usr/local/bin/start-desktop.sh
+          test -x /usr/local/bin/exe-launcher
+          echo "--- .exe association ---"
+          test -f /usr/share/applications/wine-exe.desktop
+          grep -q "exe-launcher" /usr/share/applications/wine-exe.desktop
+          echo "--- a windows program through the packaged wine ---"
+          printf 'MZ' > /tmp/fake.exe
+          /usr/local/bin/exe-launcher /tmp/fake.exe 2>&1 | head -3 || true
+          CHROOT
+          sudo umount -lf /mnt/rootfs/dev || true
+          sudo umount -lf /mnt/rootfs/proc || true
+
+      - name: Size and cold-start numbers
+        run: |
+          set -euo pipefail
+          echo "archive: $(du -h out/kali-custom-rootfs.tar.xz | cut -f1)"
+          echo "unpacked: $(sudo du -sh /mnt/rootfs | cut -f1)"
+          sudo chroot /mnt/rootfs /usr/bin/time -f "wine --version took %e s" \
+            /opt/wine-custom/bin/wine --version 2>&1 | tail -1

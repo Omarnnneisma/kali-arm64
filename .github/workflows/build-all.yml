@@ -100,6 +100,24 @@ jobs:
           mkdir -p cache
           bash scripts/build-wine.sh --jobs 4 --cache-dir cache --out-dir out
 
+      - name: Smoke test the Wine build
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          ROOT="$(pwd)/out/wine-smoke"
+          mkdir -p "$ROOT"
+          tar -C "$ROOT" -xJf "out/${WINE_ASSET}"
+          export WINEPREFIX="$ROOT/prefix"
+          export WINEDEBUG=-all
+          . "$ROOT/wine-env.sh"
+          echo "--- version ---"
+          "$ROOT/wine/bin/wine" --version
+          echo "--- wo64 loader present ---"
+          ls "$ROOT/wine/lib/wine/"*/wineboot.exe "$ROOT/wine/lib/wine/"*/cmd.exe >/dev/null
+          echo "--- console program through Wine (this is the real test) ---"
+          timeout 180 "$ROOT/wine/bin/wine" cmd /c "echo exe2arm-smoke-ok" | tee /tmp/smoke.out
+          grep -q exe2arm-smoke-ok /tmp/smoke.out
+
       - name: Publish the Wine archive to this release
         id: publish
         if: steps.check.outputs.needed == 'true'
@@ -187,6 +205,29 @@ jobs:
             --wine out/${WINE_ASSET} \
             --rust out/rust \
             --out out
+
+      - name: Smoke test the assembled rootfs
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /mnt/rootfs-smoke
+          sudo tar -C /mnt/rootfs-smoke -xJf "out/${ROOTFS_ASSET}"
+          ROOTFS_DIR=/mnt/rootfs-smoke
+          sudo mount --bind /dev "$ROOTFS_DIR/dev"
+          sudo mount --bind /proc "$ROOTFS_DIR/proc"
+          sudo chroot "$ROOTFS_DIR" /bin/bash -euo pipefail <<'CHROOT'
+          echo "--- wine in the image ---"
+          /opt/wine-custom/bin/wine --version
+          echo "--- rust core in the image ---"
+          /usr/local/bin/hw-detect --mask
+          echo "--- xfce present ---"
+          test -x /usr/bin/xfce4-session
+          echo "--- exe handler present ---"
+          test -x /usr/local/bin/exe-launcher
+          echo "--- desktop session binary is there ---"
+          test -x /usr/bin/xfce4-session
+          CHROOT
+          sudo umount -lf "$ROOTFS_DIR/dev" || true
+          sudo umount -lf "$ROOTFS_DIR/proc" || true
 
       - name: Publish the rootfs to this release
         env:
