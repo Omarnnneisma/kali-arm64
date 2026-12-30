@@ -16,6 +16,10 @@ on:
         description: 'Rebuild Wine even if a wine-custom-arm64.tar.xz asset already exists'
         type: boolean
         default: false
+      runner:
+        description: 'Runner label. ubuntu-24.04-arm is native arm64 (fast); ubuntu-24.04 falls back to cross-compiling and QEMU'
+        type: string
+        default: 'ubuntu-24.04-arm'
 
 permissions:
   contents: write
@@ -34,7 +38,7 @@ jobs:
   # 1. Wine. Reused from an existing release asset unless a rebuild is forced.
   # ---------------------------------------------------------------------------
   build-wine:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
     outputs:
       built: ${{ steps.check.outputs.needed }}
       asset_url: ${{ steps.publish.outputs.url }}
@@ -128,7 +132,7 @@ jobs:
   # ---------------------------------------------------------------------------
   build-kali-rootfs:
     needs: build-wine
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -212,7 +216,7 @@ jobs:
   # ---------------------------------------------------------------------------
   summarize:
     needs: [build-wine, build-kali-rootfs]
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ inputs.runner || 'ubuntu-24.04-arm' }}
     steps:
       - uses: actions/checkout@v4
       - name: Checksums and release link
