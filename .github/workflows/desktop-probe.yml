@@ -1,0 +1,86 @@
+name: desktop-probe
+
+# Diagnoses the desktop inside an already-built rootfs archive, without
+# rebuilding it. Takes the rootfs workflow artifact from a run and runs the
+# session, the panel and xfdesktop inside the image, dumping every log.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id whose kali-custom-rootfs artifact should be probed'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the rootfs artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name kali-custom-rootfs --dir out
+          ls -lh out
+
+      - name: Unpack it
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /mnt/rootfs
+          sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
+          sudo mount --bind /dev /mnt/rootfs/dev
+          sudo mount --bind /proc /mnt/rootfs/proc
+
+      - name: What the session file says, and what is installed
+        run: |
+          set -euo pipefail
+          sudo chroot /mnt/rootfs /bin/bash -euo pipefail <<'CHROOT'
+          echo "--- session config ---"
+          cat /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml
+          echo "--- the binaries ---"
+          for b in xfwm4 xfce4-panel xfdesktop xfsettingsd xfce4-session thunar; do
+            printf '%-16s %s\n' "$b" "$(command -v $b || echo MISSING)"
+          done
+          echo "--- panel plugins on disk ---"
+          ls /usr/lib/*/xfce4/panel/plugins/ | head -40
+          echo "--- panel config ---"
+          cat /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
+          CHROOT
+
+      - name: Run the session, then the panel on its own
+        run: |
+          set -euo pipefail
+          sudo chroot /mnt/rootfs /bin/bash -euo pipefail <<'CHROOT'
+          export HOME=/root XDG_RUNTIME_DIR=/tmp/rr DISPLAY=:99
+          mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+          Xvfb :99 -screen 0 1080x2400x24 >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          eval "$(dbus-launch --sh-syntax)"
+          setsid xfce4-session >/tmp/session.log 2>&1 &
+          sleep 25
+          echo "=== processes ==="
+          ps -eo pid,comm | grep -Ei 'xfce|xfwm|xfdesk|thunar' || true
+          echo "=== full session log ==="
+          cat /tmp/session.log || true
+          echo "=== xwininfo ==="
+          xwininfo -root -tree 2>&1 | head -30 || true
+          echo "=== panel launched by hand ==="
+          timeout 15 xfce4-panel --disable-wm-check >/tmp/panel.log 2>&1 &
+          sleep 10
+          cat /tmp/panel.log || true
+          echo "=== xfdesktop launched by hand ==="
+          timeout 10 xfdesktop >/tmp/xfdesk.log 2>&1 &
+          sleep 6
+          cat /tmp/xfdesk.log || true
+          echo "=== xwininfo after the manual starts ==="
+          xwininfo -root -tree 2>&1 | head -30 || true
+          CHROOT
