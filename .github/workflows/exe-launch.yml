@@ -76,20 +76,25 @@ jobs:
             ls -l "$HOME/.wine-custom/drive_c/windows/notepad.exe" 2>&1 || echo "no notepad.exe in the prefix"
 
             echo "--- launching it through exe-launcher, exactly as the desktop would ---"
-            t2=$(date +%s%3N)
             # No EXE_LAUNCHER_LOG here on purpose: the point of the test is the
             # launcher's own default, the one the phone gets.
             /usr/local/bin/exe-launcher "$HOME/.wine-custom/drive_c/windows/notepad.exe" \
               >/tmp/exe-run.log 2>&1 &
             launcher=$!
-            for i in $(seq 1 60); do
+            waited=0
+            while kill -0 "$launcher" 2>/dev/null && [ "$waited" -lt 45 ]; do
               sleep 1
-              if ! kill -0 "$launcher" 2>/dev/null; then echo "launcher exited after ${i}s"; break; fi
+              waited=$((waited + 1))
             done
-            t3=$(date +%s%3N)
-            echo "launcher still running after $((t3 - t2)) ms: $(kill -0 "$launcher" 2>/dev/null && echo yes || echo no)"
+            if kill -0 "$launcher" 2>/dev/null; then
+              echo "launcher still running after ${waited}s"
+            else
+              echo "launcher exited after ${waited}s"
+            fi
             echo "--- what the launcher said ---"
-            cat /tmp/exe-run.log 2>&1 | head -20
+            cat /tmp/exe-run.log 2>&1 | head -30
+            echo "--- exit status, if it is already gone ---"
+            wait "$launcher" 2>/dev/null || echo "wait returned $?"
 
             echo "--- where the launcher's own log landed, and what is in it ---"
             for p in "${XDG_RUNTIME_DIR:-}/exe-launcher.log" "$HOME/.cache/exe-launcher.log" "/tmp/exe-launcher-$(id -u).log" /var/log/exe-launcher.log; do
