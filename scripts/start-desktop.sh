@@ -53,13 +53,35 @@ if command -v pulseaudio >/dev/null 2>&1 && ! pgrep -x pulseaudio >/dev/null 2>&
   mkdir -p /run/pulse 2>/dev/null || true
   chown pulse:pulse /run/pulse 2>/dev/null || true
   chmod 755 /run/pulse 2>/dev/null || true
-  if pulseaudio --system --daemonize=yes --disallow-exit --exit-idle-time=-1 \
-       --log-target=syslog 2>/dev/null; then
+  # Keep the daemon's own words in a file: a start that fails silently is what
+  # made this look like a working sound server that nothing could connect to.
+  # Run it in the background instead of asking it to daemonize: the foreground
+  # path is the one that works in this image, and the socket appearing is a
+  # better signal than an exit code.
+  pulseaudio --system --disallow-exit --log-target=stderr \
+    >/tmp/pulse-start.log 2>&1 &
+  PULSE_PID=$!
+  sleep 2
+  if kill -0 "$PULSE_PID" 2>/dev/null; then
     export PULSE_SERVER="unix:/run/pulse/native"
+    log "PulseAudio system instance is up"
   else
-    log "system-mode PulseAudio did not start; trying a user instance"
-    pulseaudio --daemonize=yes --exit-idle-time=-1 2>/dev/null || true
+    log "system-mode PulseAudio failed: $(tail -3 /tmp/pulse-start.log 2>/dev/null | tr '\n' ' ')"
+    pulseaudio --log-target=stderr >/tmp/pulse-user.log 2>&1 &
+    PULSE_USER_PID=$!
+    sleep 2
+    if kill -0 "$PULSE_USER_PID" 2>/dev/null; then
+      export PULSE_SERVER="unix:${XDG_RUNTIME_DIR:-/run/user/0}/pulse/native"
+      log "a user-mode PulseAudio started instead"
+    else
+      log "user-mode PulseAudio also failed: $(tail -3 /tmp/pulse-user.log 2>/dev/null | tr '\n' ' ')"
+    fi
   fi
+  # Wait for the socket, or the first program that asks for sound races it.
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    [ -S /run/pulse/native ] && break
+    sleep 0.5
+  done
 fi
 export PULSE_SERVER="${PULSE_SERVER:-unix:/run/pulse/native}"
 
