@@ -147,7 +147,10 @@ SRC="$WORK/wine-${WINE_VERSION}"
 # unconditionally and switched on at runtime).
 CONFIGURE_FLAGS=(
   "--prefix=/usr"
-  "--enable-archs=i386,x86_64"
+  # aarch64 is not optional on an arm64 host: Wine's own host-side programs
+  # (wineboot, start, services) are PE files too, and without aarch64-windows
+  # builtins the loader looks for them there and fails with c0000135.
+  "--enable-archs=aarch64,i386,x86_64"
   "--disable-tests"
   "--disable-win16"
   "--without-cups"
@@ -260,7 +263,7 @@ chmod 0755 "$ARCHIVE_ROOT/bin/wine-custom"
   echo "built on     : $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "host         : $HOST_ARCH ($BUILD_MODE)"
   echo "target       : aarch64-linux-gnu (glibc)"
-  echo "archs        : i386,x86_64 (WoW64, PE side via mingw-w64)"
+  echo "archs        : aarch64,i386,x86_64 (WoW64, PE side via mingw-w64)"
   echo "cflags       : $CFLAGS_FULL"
   echo "lto          : $([ "$USE_LTO" = 1 ] && echo on || echo off)"
   echo "configure    : ${CONFIGURE_FLAGS[*]}"

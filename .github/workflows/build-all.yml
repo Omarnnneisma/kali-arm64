@@ -148,6 +148,9 @@ jobs:
           /usr/bin/wine --version
           echo "--- builtin Windows programs present ---"
           ls /usr/lib/wine/x86_64-windows/cmd.exe /usr/lib/wine/i386-windows/cmd.exe
+          # The host-arch builtins are what wineboot and start.exe are, so a
+          # build without them cannot create a prefix at all.
+          ls /usr/lib/wine/aarch64-windows/wineboot.exe /usr/lib/wine/aarch64-windows/cmd.exe
           echo "--- a console program, end to end (this is the real test) ---"
           timeout 300 /usr/bin/wine cmd /c "echo exe2arm-smoke-ok" | tee /tmp/smoke.out
           grep -q exe2arm-smoke-ok /tmp/smoke.out
