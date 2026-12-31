@@ -258,8 +258,26 @@ jobs:
           test -x /usr/bin/xfce4-session
           echo "--- exe handler present ---"
           test -x /usr/local/bin/exe-launcher
-          echo "--- desktop session binary is there ---"
-          test -x /usr/bin/xfce4-session
+          echo "--- the desktop actually starts, with no plugin dialog ---"
+          export HOME=/root
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          export DISPLAY=:99
+          mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+          Xvfb :99 -screen 0 1080x2400x24 >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          eval "$(dbus-launch --sh-syntax)"
+          timeout 45 xfce4-session >/tmp/session.log 2>&1 || true
+          echo "--- session log ---"
+          tail -25 /tmp/session.log
+          if grep -qiE 'could not be loaded|could not be found|failed to load|does not exist' /tmp/session.log; then
+            echo "a desktop component failed to load; the user would see a dialog" >&2
+            exit 1
+          fi
+          if ! pgrep -x xfwm4 >/dev/null 2>&1 && ! grep -q 'xfwm4' /tmp/session.log; then
+            echo "the window manager never started" >&2
+            exit 1
+          fi
+          echo "desktop came up cleanly"
           CHROOT
           sudo umount -lf "$ROOTFS_DIR/dev" || true
           sudo umount -lf "$ROOTFS_DIR/proc" || true

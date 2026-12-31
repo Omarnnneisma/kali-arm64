@@ -164,6 +164,7 @@ xfce4 xfce4-goodies xfce4-terminal thunar thunar-archive-plugin
 thunar-volman xfce4-taskmanager xfce4-pulseaudio-plugin
 desktop-file-utils shared-mime-info xdg-utils x11-xserver-utils
 xserver-xorg-core xserver-xorg-video-dummy xinit
+kali-themes xfce4-whiskermenu-plugin gnome-themes-extra xvfb
 "
 
 PKGS_DRIVERS="
@@ -327,10 +328,172 @@ cat > "$ROOTFS/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml" <<'EO
 </channel>
 EOF
 
+# --- a panel that loads, and a desktop that is dark ------------------------
+# The stock panel references applicationsmenu, which fails to load in this
+# image and greets a new user with a "could not be loaded, remove it?" dialog.
+# This panel names only plugins the image is guaranteed to carry, and the build
+# fails if any of them is missing rather than shipping the dialog.
+install -d "$ROOTFS/etc/xdg/xfce4/panel" "$ROOTFS/etc/xdg/xfce4/terminal"
+cat > "$CONF/xfce4-panel.xml" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-panel" version="1.0">
+  <property name="configdir" type="string" value=""/>
+  <property name="panels" type="array">
+    <value type="int" value="1"/>
+    <property name="panel-1" type="empty">
+      <property name="position" type="string" value="p=6;x=0;y=0"/>
+      <property name="length" type="double" value="100"/>
+      <property name="position-locked" type="bool" value="true"/>
+      <property name="size" type="uint" value="36"/>
+      <property name="icon-size" type="uint" value="22"/>
+      <property name="background-style" type="uint" value="0"/>
+      <property name="background-rgba" type="array">
+        <value type="double" value="0.070588"/>
+        <value type="double" value="0.074510"/>
+        <value type="double" value="0.090196"/>
+        <value type="double" value="1.000000"/>
+      </property>
+      <property name="plugin-ids" type="array">
+        <value type="int" value="1"/>
+        <value type="int" value="2"/>
+        <value type="int" value="3"/>
+        <value type="int" value="4"/>
+        <value type="int" value="5"/>
+      </property>
+    </property>
+  </property>
+  <property name="plugins" type="empty">
+    <property name="plugin-1" type="string" value="whiskermenu"/>
+    <property name="plugin-2" type="string" value="tasklist"/>
+    <property name="plugin-3" type="string" value="separator"/>
+    <property name="plugin-4" type="string" value="systray"/>
+    <property name="plugin-5" type="string" value="clock"/>
+  </property>
+</channel>
+XML
+
+cat > "$ROOTFS/etc/xdg/xfce4/panel/default.xml" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-panel" version="1.0">
+  <property name="configdir" type="string" value=""/>
+  <property name="panels" type="array">
+    <value type="int" value="1"/>
+    <property name="panel-1" type="empty">
+      <property name="position" type="string" value="p=6;x=0;y=0"/>
+      <property name="length" type="double" value="100"/>
+      <property name="position-locked" type="bool" value="true"/>
+      <property name="size" type="uint" value="36"/>
+      <property name="plugin-ids" type="array">
+        <value type="int" value="1"/>
+        <value type="int" value="2"/>
+        <value type="int" value="3"/>
+        <value type="int" value="4"/>
+        <value type="int" value="5"/>
+      </property>
+    </property>
+  </property>
+  <property name="plugins" type="empty">
+    <property name="plugin-1" type="string" value="whiskermenu"/>
+    <property name="plugin-2" type="string" value="tasklist"/>
+    <property name="plugin-3" type="string" value="separator"/>
+    <property name="plugin-4" type="string" value="systray"/>
+    <property name="plugin-5" type="string" value="clock"/>
+  </property>
+</channel>
+XML
+
+# A plain dark wallpaper, generated here so the image carries its own look and
+# does not depend on any upstream picture being installed.
+install -d "$ROOTFS/usr/share/backgrounds"
+python3 - "$ROOTFS/usr/share/backgrounds/exe2arm-dark.png" <<'PYPIC'
+import struct, sys, zlib
+
+width, height = 1080, 2400
+top = (16, 18, 22)
+bottom = (26, 30, 38)
+
+def chunk(tag, data):
+    payload = tag + data
+    return struct.pack(">I", len(data)) + payload + struct.pack(">I", zlib.crc32(payload) & 0xFFFFFFFF)
+
+rows = []
+for y in range(height):
+    t = y / (height - 1)
+    r = int(top[0] + (bottom[0] - top[0]) * t)
+    g = int(top[1] + (bottom[1] - top[1]) * t)
+    b = int(top[2] + (bottom[2] - top[2]) * t)
+    rows.append(b"\x00" + bytes([r, g, b]) * width)
+
+raw = zlib.compress(b"".join(rows), 9)
+png = (b"\x89PNG\r\n\x1a\n"
+       + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+       + chunk(b"IDAT", raw)
+       + chunk(b"IEND", b""))
+with open(sys.argv[1], "wb") as handle:
+    handle.write(png)
+PYPIC
+
+# A dark desktop that stays dark even if the monitor name is one xfdesktop does
+# not recognise: the solid colour is the fallback, the picture is the intent.
+cat > "$CONF/xfce4-desktop.xml" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-desktop" version="1.0">
+  <property name="backdrop" type="empty">
+    <property name="screen0" type="empty">
+      <property name="monitor0" type="empty">
+        <property name="workspace0" type="empty">
+          <property name="last-image" type="string" value="/usr/share/backgrounds/exe2arm-dark.png"/>
+          <property name="image-style" type="int" value="5"/>
+          <property name="color-style" type="int" value="0"/>
+          <property name="rgba1" type="array">
+            <value type="double" value="0.062745"/>
+            <value type="double" value="0.070588"/>
+            <value type="double" value="0.086275"/>
+            <value type="double" value="1.000000"/>
+          </property>
+        </property>
+      </property>
+    </property>
+  </property>
+  <property name="desktop-icons" type="empty">
+    <property name="style" type="int" value="2"/>
+    <property name="file-icons" type="empty">
+      <property name="show-filesystem" type="bool" value="false"/>
+      <property name="show-home" type="bool" value="true"/>
+      <property name="show-trash" type="bool" value="false"/>
+    </property>
+  </property>
+</channel>
+XML
+
+# The terminal palette Kali already ships is the dark one; take it if present.
+if [ -f "$ROOTFS/usr/share/kali-themes/etc/xdg/xfce4/terminal/terminalrc" ]; then
+  cp "$ROOTFS/usr/share/kali-themes/etc/xdg/xfce4/terminal/terminalrc" \
+     "$ROOTFS/etc/xdg/xfce4/terminal/terminalrc"
+fi
+
 for d in "$ROOTFS/root" "$ROOTFS/etc/skel"; do
   install -d "$d/.config/xfce4/xfconf/xfce-perchannel-xml"
   cp "$ROOTFS/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/"*.xml \
      "$d/.config/xfce4/xfconf/xfce-perchannel-xml/" 2>/dev/null || true
+done
+
+# GTK theme for a fresh user, written where GTK looks before any session runs.
+for d in "$ROOTFS/root" "$ROOTFS/etc/skel"; do
+  install -d "$d/.config/gtk-3.0" "$d/.config/gtk-2.0"
+  cat > "$d/.config/gtk-3.0/settings.ini" <<'GTK'
+[Settings]
+gtk-theme-name=Kali-Dark
+gtk-icon-theme-name=Flat-Remix-Blue-Dark
+gtk-font-name=Noto Sans 10
+gtk-application-prefer-dark-theme=1
+gtk-cursor-theme-name=Adwaita
+GTK
+  cat > "$d/.config/gtk-2.0/gtkrc" <<'GTK2'
+gtk-theme-name="Kali-Dark"
+gtk-icon-theme-name="Flat-Remix-Blue-Dark"
+gtk-font-name="Noto Sans 10"
+GTK2
 done
 
 cat > "$ROOTFS/usr/local/bin/xfce-dpi-autoset" <<'EOF'
@@ -420,6 +583,35 @@ fc-cache -f >/dev/null 2>&1 || true
 gtk-update-icon-cache -f -t /usr/share/icons/* >/dev/null 2>&1 || true
 ldconfig 2>/dev/null || true
 CHROOT
+
+# --- the desktop has to be able to start on its own ------------------------
+log "checking the desktop pieces"
+PLUGIN_DIR="$(ls -d "$ROOTFS"/usr/lib/*/xfce4/panel/plugins 2>/dev/null | head -1)"
+[ -n "$PLUGIN_DIR" ] || die "no xfce4 panel plugin directory in the image"
+for plugin in whiskermenu tasklist separator systray clock; do
+  [ -f "$PLUGIN_DIR/lib$plugin.so" ] \
+    || die "the panel configuration names $plugin but the image has no lib$plugin.so"
+done
+[ -d "$ROOTFS/usr/share/themes/Kali-Dark" ] || die "Kali-Dark theme is not in the image"
+[ -d "$ROOTFS/usr/share/icons/Flat-Remix-Blue-Dark" ] || die "the dark icon theme is not in the image"
+[ -s "$ROOTFS/usr/share/backgrounds/exe2arm-dark.png" ] || die "the wallpaper was not generated"
+
+# xfconfd is started by D-Bus through a service file. Without it xfce4-session
+# gives up before the panel ever appears.
+XFCONFD="$(ls "$ROOTFS"/usr/lib/*/xfce4/xfconf/xfconfd 2>/dev/null | head -1)"
+if [ -n "$XFCONFD" ]; then
+  SERVICE="$ROOTFS/usr/share/dbus-1/services/org.xfce.Xfconf.service"
+  if [ ! -f "$SERVICE" ]; then
+    install -d "$(dirname "$SERVICE")"
+    printf '[D-BUS Service]\nName=org.xfce.Xfconf\nExec=%s\n' \
+      "/${XFCONFD#$ROOTFS/}" > "$SERVICE"
+    log "wrote the missing xfconfd D-Bus service file"
+  fi
+  EXEC="$(awk -F= '/^Exec=/{print $2}' "$SERVICE" | head -1)"
+  [ -x "$ROOTFS$EXEC" ] || die "the xfconf D-Bus service points at $EXEC, which is not in the image"
+else
+  die "xfconfd is not in the image"
+fi
 
 # --- Rust core -------------------------------------------------------------
 if [ -n "$RUST_DIR" ]; then
