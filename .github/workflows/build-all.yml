@@ -241,6 +241,18 @@ jobs:
             --rust out/rust \
             --out out
 
+      - name: Upload the rootfs as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kali-custom-rootfs
+          path: |
+            out/${{ env.ROOTFS_ASSET }}
+            out/${{ env.ROOTFS_ASSET }}.sha256
+            out/kali-custom-rootfs.tar.zst
+            out/kali-custom-rootfs.tar.zst.sha256
+          retention-days: 30
+          if-no-files-found: error
+
       - name: Smoke test the assembled rootfs
         run: |
           set -euo pipefail
@@ -266,17 +278,32 @@ jobs:
           Xvfb :99 -screen 0 1080x2400x24 >/tmp/xvfb.log 2>&1 &
           sleep 3
           eval "$(dbus-launch --sh-syntax)"
-          timeout 45 xfce4-session >/tmp/session.log 2>&1 || true
+          # The session has to stay alive while it is checked: killing it first
+          # and then looking for the window manager only ever finds nothing.
+          setsid xfce4-session >/tmp/session.log 2>&1 &
+          SESSION=$!
+          for i in $(seq 1 20); do
+            sleep 2
+            pgrep -x xfwm4 >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1 && break
+          done
+          echo "--- processes ---"
+          echo "xfwm4:     $(pgrep -x xfwm4 | tr '\n' ' ')"
+          echo "xfdesktop: $(pgrep -x xfdesktop | tr '\n' ' ')"
+          echo "panel:     $(pgrep -x xfce4-panel | tr '\n' ' ')"
           echo "--- session log ---"
           tail -25 /tmp/session.log
-          if grep -qiE 'could not be loaded|could not be found|failed to load|does not exist' /tmp/session.log; then
+          FAILED=0
+          pgrep -x xfwm4 >/dev/null 2>&1 || { echo "the window manager never started" >&2; FAILED=1; }
+          pgrep -x xfdesktop >/dev/null 2>&1 || { echo "xfdesktop never started" >&2; FAILED=1; }
+          if grep -qiE 'could not be loaded|could not be found|failed to load' /tmp/session.log; then
             echo "a desktop component failed to load; the user would see a dialog" >&2
-            exit 1
+            FAILED=1
           fi
-          if ! pgrep -x xfwm4 >/dev/null 2>&1 && ! grep -q 'xfwm4' /tmp/session.log; then
-            echo "the window manager never started" >&2
-            exit 1
-          fi
+          kill $SESSION 2>/dev/null || true
+          pkill -x xfwm4 2>/dev/null || true
+          pkill -x xfdesktop 2>/dev/null || true
+          pkill -x xfce4-panel 2>/dev/null || true
+          [ "$FAILED" = "0" ] || exit 1
           echo "desktop came up cleanly"
           CHROOT
           sudo umount -lf "$ROOTFS_DIR/dev" || true
@@ -297,17 +324,6 @@ jobs:
             "out/${ROOTFS_ASSET}" "out/${ROOTFS_ASSET}.sha256" \
             out/kali-custom-rootfs.tar.zst out/kali-custom-rootfs.tar.zst.sha256
 
-      - name: Upload the rootfs as a workflow artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: kali-custom-rootfs
-          path: |
-            out/${{ env.ROOTFS_ASSET }}
-            out/${{ env.ROOTFS_ASSET }}.sha256
-            out/kali-custom-rootfs.tar.zst
-            out/kali-custom-rootfs.tar.zst.sha256
-          retention-days: 30
-          if-no-files-found: error
 
   # ---------------------------------------------------------------------------
   # 3. Summary, so the run page shows both checksums.
