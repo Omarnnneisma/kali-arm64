@@ -1,0 +1,79 @@
+name: root-questions
+
+# Four reads that decide whether hw-detect needs root, and whether a normal-user
+# session can write anything it is configured to write. No build, no theme, no
+# capture: just the answers, printed with the command that produced them.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id whose kali-custom-rootfs artifact should be read'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  read:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Download and unpack the archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name kali-custom-rootfs --dir out
+          sudo mkdir -p /mnt/rootfs
+          sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
+          echo "unpacked"
+
+      - name: Read 1 - what hw-detect touches
+        run: |
+          set -euo pipefail
+          echo '--- grep -nE "sudo|mount|binfmt|hostname|xdg-mime|mimeapps|chown" /usr/local/bin/hw-detect'
+          sudo grep -anE 'sudo|mount|binfmt|hostname|xdg-mime|mimeapps|chown' /mnt/rootfs/usr/local/bin/hw-detect || echo "(no match)"
+          echo
+          echo '--- what hw-detect --apply actually does, from its own help/usage'
+          sudo chroot /mnt/rootfs /bin/bash -lc 'hw-detect --help 2>&1 | head -30' || true
+
+      - name: Read 2 - the .exe association on disk
+        run: |
+          set -euo pipefail
+          echo '--- ls /usr/share/applications | grep -i wine'
+          sudo chroot /mnt/rootfs /bin/bash -lc 'ls /usr/share/applications | grep -i wine || echo "(no wine desktop file)"'
+          echo
+          echo '--- grep -rl x-ms-dos-executable /usr/share/applications /etc/xdg'
+          sudo chroot /mnt/rootfs /bin/bash -lc 'grep -rl "x-ms-dos-executable" /usr/share/applications /etc/xdg 2>/dev/null || echo "(nothing claims x-ms-dos-executable)"'
+          echo
+          echo '--- who sets it at session start'
+          sudo grep -anE 'mimeapps|xdg-mime|x-ms-dos-executable|exe-launcher' /mnt/rootfs/usr/local/bin/hw-detect /mnt/rootfs/usr/local/bin/start-desktop.sh /mnt/rootfs/usr/local/bin/register-binfmt.sh 2>/dev/null || echo "(no match in the startup scripts)"
+
+      - name: Read 3 - the same questions as uid 1000
+        run: |
+          set -euo pipefail
+          sudo chroot /mnt/rootfs /bin/bash -lc 'useradd -m -u 1000 -s /bin/bash probe 2>&1 || true'
+          echo '--- id, HOME, USER, HOSTNAME as a normal user'
+          sudo chroot --userspec=1000:1000 /mnt/rootfs /bin/bash -lc 'id; echo "HOME=$HOME USER=${USER:-unset} LOGNAME=${LOGNAME:-unset} HOSTNAME=${HOSTNAME:-unset}"; echo "hostname=$(hostname 2>&1)"' || true
+          echo
+          echo '--- xdg-mime query default application/x-ms-dos-executable'
+          sudo chroot --userspec=1000:1000 /mnt/rootfs /bin/bash -lc 'export HOME=/home/probe; xdg-mime query default application/x-ms-dos-executable 2>&1; echo "exit: $?"' || true
+          echo
+          echo '--- the same query as root, for comparison'
+          sudo chroot /mnt/rootfs /bin/bash -lc 'xdg-mime query default application/x-ms-dos-executable 2>&1; echo "exit: $?"' || true
+
+      - name: Read 4 - what a normal user cannot write
+        run: |
+          set -euo pipefail
+          echo '--- ls -ld /root /root/.config'
+          sudo chroot /mnt/rootfs /bin/bash -lc 'ls -ld /root /root/.config 2>&1'
+          echo
+          echo '--- can uid 1000 write them, and can it write its own home'
+          sudo chroot --userspec=1000:1000 /mnt/rootfs /bin/bash -lc 'for p in /root /root/.config /home/probe; do if [ -e "$p" ]; then touch "$p/.probe-write" 2>/dev/null && echo "$p writable" && rm -f "$p/.probe-write" || echo "$p NOT writable"; fi; done' || true
+          echo
+          echo '--- does start-desktop.sh export HOME before it runs hw-detect'
+          sudo grep -an 'hw-detect\|export HOME\|export USER\|export LOGNAME' /mnt/rootfs/usr/local/bin/start-desktop.sh || true
