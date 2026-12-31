@@ -1,0 +1,99 @@
+name: landscape-shot
+
+# Captures the guest as it is in an already-built archive, at a landscape size,
+# with the desktop up, a file window open and a terminal with real output in it.
+#
+# The X server runs on the runner and the guest connects to it over loopback, so
+# the capture needs nothing installed inside the image and works on an archive
+# built before any screenshot tooling was added.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id whose kali-custom-rootfs artifact should be captured'
+        type: string
+        required: true
+      width:
+        type: string
+        default: '1280'
+      height:
+        type: string
+        default: '720'
+      label:
+        type: string
+        default: 'landscape'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Download the rootfs artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name kali-custom-rootfs --dir out
+          ls -lh out
+
+      - name: Unpack it
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /mnt/rootfs
+          sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
+          sudo mount --bind /dev /mnt/rootfs/dev
+          sudo mount --bind /proc /mnt/rootfs/proc
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq x11-apps imagemagick
+
+      - name: Boot the guest and capture it
+        run: |
+          set -euo pipefail
+          Xvfb :95 -screen 0 ${{ inputs.width }}x${{ inputs.height }}x24 -listen tcp -ac >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          export DISPLAY=127.0.0.1:95
+          xdpyinfo | grep -E 'dimensions|depth of root' || true
+
+          sudo chroot /mnt/rootfs /bin/bash -lc "
+            export DISPLAY=127.0.0.1:95
+            export HOME=/root
+            export XDG_RUNTIME_DIR=/tmp/runtime-root
+            mkdir -p \$XDG_RUNTIME_DIR; chmod 700 \$XDG_RUNTIME_DIR
+            setsid /usr/local/bin/start-desktop.sh >/tmp/desktop.log 2>&1 &
+          " || true
+          sleep 18
+
+          echo "--- what came up ---"
+          for p in xfwm4 xfce4-panel xfdesktop; do
+            pgrep -x "$p" >/dev/null && echo "$p up" || echo "$p MISSING"
+          done
+          xwininfo -root -tree | head -12 || true
+
+          # A file window and a terminal with real output in it.
+          sudo chroot /mnt/rootfs /bin/bash -lc "
+            export DISPLAY=127.0.0.1:95 HOME=/root
+            (thunar /root >/dev/null 2>&1 &) || true
+            sleep 2
+            (xfce4-terminal --geometry=84x20 --command \"bash -lc 'uname -a; echo; hw-detect 2>/dev/null | head -14; echo; df -h / | tail -1'\" >/dev/null 2>&1 &) || true
+          " || true
+          sleep 10
+
+          echo "--- windows on screen ---"
+          xwininfo -root -tree | grep -vE '^\s+0x[0-9a-f]+ \(has no name\)' | head -20 || true
+          xwd -root -silent > /tmp/shot.xwd
+          convert /tmp/shot.xwd "/tmp/${{ inputs.label }}.png"
+          ls -l "/tmp/${{ inputs.label }}.png"
+          identify "/tmp/${{ inputs.label }}.png" || true
+
+      - name: Upload the capture
+        uses: actions/upload-artifact@v4
+        with:
+          name: capture
+          path: /tmp/${{ inputs.label }}.png
+          if-no-files-found: error
