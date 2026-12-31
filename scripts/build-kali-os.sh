@@ -164,7 +164,7 @@ xfce4 xfce4-goodies xfce4-terminal thunar thunar-archive-plugin
 thunar-volman xfce4-taskmanager xfce4-pulseaudio-plugin
 desktop-file-utils shared-mime-info xdg-utils x11-xserver-utils
 xserver-xorg-core xserver-xorg-video-dummy xinit
-kali-themes xfce4-whiskermenu-plugin gnome-themes-extra xvfb
+kali-themes xfce4-whiskermenu-plugin gnome-themes-extra xvfb x11-utils
 "
 
 PKGS_DRIVERS="
@@ -314,13 +314,37 @@ cat > "$ROOTFS/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml" <<'EOF'
 EOF
 
 # No compositor, no splash, no session restore: the desktop must appear fast.
+# This file has to carry the session's client list. Without it xfce4-session
+# starts, finds nothing to launch, and the user gets an empty screen: no window
+# manager, no panel, no desktop.
 cat > "$ROOTFS/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-session.xml" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfce4-session" version="1.0">
   <property name="general" type="empty">
+    <property name="FailsafeSessionName" type="string" value="Failsafe"/>
+    <property name="SessionName" type="string" value="Default"/>
     <property name="SaveOnExit" type="bool" value="false"/>
     <property name="AutoSave" type="bool" value="false"/>
-    <property name="SessionName" type="string" value="Default"/>
+  </property>
+  <property name="sessions" type="empty">
+    <property name="Failsafe" type="empty">
+      <property name="IsFailsafe" type="bool" value="true"/>
+      <property name="Count" type="int" value="5"/>
+      <property name="Client0_Command" type="array">
+        <value type="string" value="xfwm4"/>
+      </property>
+      <property name="Client0_PerScreen" type="bool" value="false"/>
+      <property name="Client0_Priority" type="int" value="0"/>
+      <property name="Client0_RestartStyle" type="string" value="Failsafe"/>
+    </property>
+    <property name="Default" type="empty">
+      <property name="Clients" type="array">
+        <value type="string" value="xfwm4"/>
+        <value type="string" value="xfce4-panel"/>
+        <value type="string" value="xfdesktop"/>
+        <value type="string" value="thunar --daemon"/>
+      </property>
+    </property>
   </property>
   <property name="splash" type="empty">
     <property name="Engine" type="string" value="none"/>
