@@ -3,6 +3,42 @@
 What changed in the image and how it was proven. Each entry is one improvement
 cycle: one real weakness, fixed and checked, not just present.
 
+## Cycle 7 — the guest gets out of the app's way
+
+**Weakness.** The guest's desktop sat inside an app that already has its own
+dock, so a phone-sized screen was being eaten from both ends: the app's chrome
+at the bottom, the guest's panel at the top, and a second title bar around every
+window. Default XFCE also looked like 2010: purple folders next to blue window
+buttons, a taskbar of window buttons, no accent anywhere.
+
+**What changed.**
+- The guest has one identity, written down in `scripts/theme/palette.env`:
+  background, surfaces, borders, text, accent and fonts, plus the behaviour
+  values below. The accent is the app's own colour; changing that one value
+  changes the whole guest.
+- Three directions ship in the image and can be switched with
+  `exe2arm-theme calm|technical|focus`: a slim top bar, a left dock with a
+  hairline status bar, and a single centred bottom dock.
+- The panel auto-hides by default (calm and focus), because the app's dock is
+  the one he uses. `exe2arm-panel show|hide|toggle` puts it back. The technical
+  direction keeps its bar visible on purpose: its layout is the bar.
+- Window titles are slimmer by default: smaller title font, negative title
+  vertical offset, no full-width title, tight button spacing.
+- The wallpaper is drawn by the image itself, in pure Python, at phone and
+  landscape sizes, and `exe2arm-wallpaper` sets it on whatever monitors the
+  session actually has instead of guessing a monitor name and silently showing
+  a flat colour.
+- Thunar's orange root-account banner is turned off where the setting exists.
+- The menu button is a word, not an icon, so no stock XFCE logo appears and
+  nothing in the panel depends on a mark that is still being redesigned. The
+  mark itself lives in one place only: the wallpaper.
+
+**Proof.** `.github/workflows/theme-preview.yml` boots an archive, applies a
+direction, opens a file window and a terminal with real output, captures the
+screen with `xwd` and converts it on the runner, so each direction is judged by
+pixels from a real boot rather than by description. The session test also fails
+if a terminal cannot open a shell.
+
 ## Cycle 6 — what the guest costs to start, measured natively
 
 **Weakness.** Nobody knew how long Firefox or LibreOffice take to open on the

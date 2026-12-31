@@ -29,15 +29,15 @@ case "$DIRECTION" in
   calm)
     BG=$CALM_BG; SURFACE=$CALM_SURFACE; SURFACE2=$CALM_SURFACE_2
     BORDER=$CALM_BORDER; TEXT=$CALM_TEXT; MUTED=$CALM_MUTED; FONT=$CALM_FONT
-    MONO="DejaVu Sans Mono 9" ;;
+    MONO="DejaVu Sans Mono 9"; AUTOHIDE=$CALM_PANEL_AUTOHIDE; TITLE_OFFSET=$CALM_TITLE_OFFSET ;;
   technical)
     BG=$TECH_BG; SURFACE=$TECH_SURFACE; SURFACE2=$TECH_SURFACE_2
     BORDER=$TECH_BORDER; TEXT=$TECH_TEXT; MUTED=$TECH_MUTED; FONT=$TECH_FONT
-    MONO=$TECH_MONO ;;
+    MONO=$TECH_MONO; AUTOHIDE=$TECH_PANEL_AUTOHIDE; TITLE_OFFSET=$TECH_TITLE_OFFSET ;;
   focus)
     BG=$FOCUS_BG; SURFACE=$FOCUS_SURFACE; SURFACE2=$FOCUS_SURFACE_2
     BORDER=$FOCUS_BORDER; TEXT=$FOCUS_TEXT; MUTED=$FOCUS_MUTED; FONT=$FOCUS_FONT
-    MONO="DejaVu Sans Mono 10" ;;
+    MONO="DejaVu Sans Mono 10"; AUTOHIDE=$FOCUS_PANEL_AUTOHIDE; TITLE_OFFSET=$FOCUS_TITLE_OFFSET ;;
 esac
 
 X="$PREFIX"
@@ -167,7 +167,9 @@ build_panels() {
       echo "        <value type=\"double\" value=\"$SURFACE_B\"/>"
       echo '        <value type="double" value="1.000000"/>'
       echo '      </property>'
-      echo '      <property name="enter-opacity" type="uint" value="100"/>'
+      echo "      <property name=\"autohide\" type=\"uint\" value=\"${AUTOHIDE:-2}\"/>"
+      echo '      <property name="disable-struts" type="bool" value="false"/>'
+      echo '      <property name="enter-opacity" type="uint" value="100"/>' 
       echo '      <property name="leave-opacity" type="uint" value="100"/>'
       echo '      <property name="plugin-ids" type="array">'
     } >> "$CONF/xfce4-panel.xml"
@@ -244,6 +246,11 @@ cat > "$CONF/xfwm4.xml" <<XML
 <channel name="xfwm4" version="1.0">
   <property name="general" type="empty">
     <property name="title_font" type="string" value="$FONT Bold"/>
+    <property name="title-vertical-offset" type="int" value="${TITLE_OFFSET:-0}"/>
+    <property name="full_width_title" type="bool" value="false"/>
+    <property name="button_offset" type="int" value="0"/>
+    <property name="button_spacing" type="int" value="2"/>
+    <property name="maximized_offset" type="int" value="0"/>
     <property name="title_alignment" type="string" value="center"/>
     <property name="title_shadow" type="string" value="under"/>
     <property name="button_layout" type="string" value="O|H"/>

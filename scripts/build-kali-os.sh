@@ -767,6 +767,7 @@ install -m 0755 "$(dirname "$(readlink -f "$0")")/start-desktop.sh" "$ROOTFS/usr
 install -m 0755 "$(dirname "$(readlink -f "$0")")/gpu-setup.sh" "$ROOTFS/usr/local/bin/gpu-setup"
 install -m 0755 "$(dirname "$(readlink -f "$0")")/audio-setup.sh" "$ROOTFS/usr/local/bin/audio-setup"
 install -m 0755 "$(dirname "$(readlink -f "$0")")/exe2arm-wallpaper.sh" "$ROOTFS/usr/local/bin/exe2arm-wallpaper"
+install -m 0755 "$(dirname "$(readlink -f "$0")")/exe2arm-panel.sh" "$ROOTFS/usr/local/bin/exe2arm-panel"
 
 # PulseAudio runs in system mode here, because the desktop runs as root and a
 # per-user daemon refuses to start as root. System mode needs a socket clients
