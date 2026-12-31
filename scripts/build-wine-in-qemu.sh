@@ -74,8 +74,9 @@ fi
 log "fetching the Kali archive keyring"
 KEYRING_DIR="$WORK/keyring"
 mkdir -p "$KEYRING_DIR"
-KEYRING_URL="$(curl -sSfL "$MIRROR/dists/$SUITE/main/binary-arm64/Packages.gz" \
-  | gzip -dc | awk '/^Package: kali-archive-keyring$/{f=1} f&&/^Filename: /{print $2; exit}')"
+curl -sSfL -o "$WORK/Packages.gz" "$MIRROR/dists/$SUITE/main/binary-arm64/Packages.gz"
+KEYRING_URL="$(gzip -dc "$WORK/Packages.gz" \
+  | awk '/^Package: kali-archive-keyring$/{f=1} f&&/^Filename: /{print $2; exit}')"
 [ -n "$KEYRING_URL" ] || die "cannot find kali-archive-keyring in $MIRROR"
 curl -sSfL -o "$WORK/kali-archive-keyring.deb" "$MIRROR/$KEYRING_URL"
 dpkg-deb -x "$WORK/kali-archive-keyring.deb" "$KEYRING_DIR"

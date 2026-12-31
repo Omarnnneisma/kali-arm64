@@ -128,8 +128,14 @@ jobs:
           . "$ROOT/wine-env.sh"
           echo "--- version ---"
           "$ROOT/wine/bin/wine" --version
-          echo "--- wo64 loader present ---"
-          ls "$ROOT/wine/lib/wine/"*/wineboot.exe "$ROOT/wine/lib/wine/"*/cmd.exe >/dev/null
+          echo "--- builtin Windows programs present ---"
+          # Where the builtins land depends on the build (WoW64 puts them under
+          # <arch>-windows/), so find them rather than assuming one layout.
+          find "$ROOT/wine/lib/wine" -name 'cmd.exe' -o -name 'wineboot.exe' | head -5
+          find "$ROOT/wine/lib/wine" -name 'cmd.exe' | grep -q . || {
+            echo "no cmd.exe in the build; the archive is incomplete" >&2
+            exit 1
+          }
           echo "--- console program through Wine (this is the real test) ---"
           timeout 180 "$ROOT/wine/bin/wine" cmd /c "echo exe2arm-smoke-ok" | tee /tmp/smoke.out
           grep -q exe2arm-smoke-ok /tmp/smoke.out
