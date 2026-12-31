@@ -59,6 +59,18 @@ jobs:
           echo "--- what the loader links against ---"
           ldd /opt/wine-custom/wine/bin/wine 2>&1 | head -20 || true
 
+      - name: What exactly is missing
+        run: |
+          set -euo pipefail
+          export WINEPREFIX="$HOME/probe-prefix2"
+          echo "--- wineboot on its own ---"
+          WINEDEBUG=+process,+module timeout 120 /usr/bin/wine wineboot -u > /tmp/wb.log 2>&1 || echo "exit=$?"
+          tail -40 /tmp/wb.log | cut -c1-200
+          echo "--- where does the loader think it lives ---"
+          WINEDEBUG=+module timeout 60 /usr/bin/wine --version 2>&1 | head -10
+          echo "--- registry dll path if the prefix was created ---"
+          cat "$HOME/probe-prefix2/system.reg" 2>/dev/null | grep -i -A3 'DllPath' | head -10 || true
+
       - name: Run it, with the loader talking
         run: |
           set -euo pipefail
