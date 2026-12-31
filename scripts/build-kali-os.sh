@@ -746,8 +746,9 @@ xz -T0 -6 -c "$TARBALL" > "$OUT_DIR/kali-custom-rootfs.tar.xz"
 log "compressing with zstd -T0 -19"
 zstd -T0 -19 --long=27 -q -f -o "$OUT_DIR/kali-custom-rootfs.tar.zst" "$TARBALL"
 rm -f "$TARBALL"
-( cd "$OUT_DIR" && sha256sum kali-custom-rootfs.tar.xz kali-custom-rootfs.tar.zst \
-    > kali-custom-rootfs.tar.xz.sha256 )
+# One line per sidecar. A sidecar that lists a second file fails sha256sum -c
+# when only the file it names is present, which is how the app checks it.
+( cd "$OUT_DIR" && sha256sum kali-custom-rootfs.tar.xz > kali-custom-rootfs.tar.xz.sha256 )
 # One checksum file per archive as well, so a client that fetches the .tar.zst
 # has something with exactly its name to verify against.
 ( cd "$OUT_DIR" && sha256sum kali-custom-rootfs.tar.zst > kali-custom-rootfs.tar.zst.sha256 )
