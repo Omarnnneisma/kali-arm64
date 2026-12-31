@@ -3,6 +3,34 @@
 What changed in the image and how it was proven. Each entry is one improvement
 cycle: one real weakness, fixed and checked, not just present.
 
+## Cycle 5 — sound that answers even when there is no speaker
+
+**Weakness.** The desktop ran as root, and a per-user PulseAudio refuses to
+start as root, so programs that asked for audio got a connection refused. On a
+phone there is usually no ALSA card inside the container at all, which means a
+program that needs a sink had nothing to open and no way to be told why.
+
+**What changed.**
+- PulseAudio now runs as a system instance with a socket at
+  `/run/pulse/native`, and `PULSE_SERVER` is set for every program in
+  `/etc/environment` and `/etc/profile.d`. `module-always-sink` keeps a sink
+  available when the phone exposes no card, so a stream is accepted and
+  discarded instead of failing.
+- `alsa-ucm-conf` and `libasound2-plugins` are installed, so a phone that does
+  expose a card has the use-case profiles and the PulseAudio ALSA plugin to
+  reach it.
+- `/usr/local/bin/audio-setup` reports the ALSA cards, the sinks, the default
+  sink and a real one-second tone played through that sink, then states one of
+  `hardware`, `null` or `none` with the reason. It writes
+  `/etc/exe2arm/audio.json`. `--strict` exits non-zero unless the tone played.
+- The desktop runs it at start, so the session log says where the sound goes.
+
+**Proof.** The CI session test loads a virtual sound card where the kernel
+allows one, then requires a tone to play through the default sink and the image
+to say where it went: `hardware` when a card is present, `null` when it is not.
+A run where no tone plays, or where a card exists and audio does not reach it,
+fails the build.
+
 ## Cycle 4 — the programs a person opens first
 
 **Weakness.** The desktop had no browser and no office suite. The "web browser"

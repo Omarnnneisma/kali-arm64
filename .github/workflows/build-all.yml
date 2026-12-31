@@ -268,6 +268,14 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Give the image a sound card to test with, if the kernel allows
+        run: |
+          set -euo pipefail
+          sudo modprobe snd-aloop 2>/dev/null && echo "snd-aloop loaded" \
+            || echo "this kernel has no snd-aloop, so the no-card path is what gets tested"
+          ls /dev/snd 2>/dev/null || echo "no /dev/snd"
+          cat /proc/asound/cards 2>/dev/null || echo "no cards"
+
       - name: Smoke test the assembled rootfs
         run: |
           set -euo pipefail
@@ -430,6 +438,25 @@ jobs:
           echo "menu entries pointing at nothing: $DANGLING"
           [ "$FAILED" = "0" ] || exit 1
           echo "apps verified: the browser and the office suite run, and their menu entries resolve"
+          echo "--- audio: what the image says about sound ---"
+          cat /etc/exe2arm/audio.json 2>/dev/null || echo "audio.json was not written"
+          audio-setup || true
+          echo "--- does a tone actually play ---"
+          if audio-setup --strict >/tmp/audio.strict 2>&1; then
+            echo "audio: a one-second tone played through the default sink"
+          else
+            echo "audio: no tone played" >&2; cat /tmp/audio.strict; FAILED=1
+          fi
+          if [ -s /proc/asound/cards ] && grep -q '\[' /proc/asound/cards 2>/dev/null; then
+            echo "a sound card is present on this machine"
+            grep -q '"verdict": "hardware"' /etc/exe2arm/audio.json \
+              || { echo "a sound card exists but audio is not reaching it" >&2; FAILED=1; }
+          else
+            grep -q '"verdict": "null"' /etc/exe2arm/audio.json \
+              || { echo "with no sound card, the image should say it is using a null sink" >&2; FAILED=1; }
+          fi
+          [ "$FAILED" = "0" ] || exit 1
+          echo "audio verified: a program asking for sound gets an answer, and the image says where the sound goes"
           CHROOT
           sudo umount -lf "$ROOTFS_DIR/dev" || true
           sudo umount -lf "$ROOTFS_DIR/proc" || true

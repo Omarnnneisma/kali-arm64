@@ -177,7 +177,7 @@ libreoffice-writer libreoffice-calc libreoffice-gtk3
 PKGS_DRIVERS="
 mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 libgles2
 vulkan-tools libvulkan1 mesa-vulkan-drivers
-pulseaudio pulseaudio-utils alsa-utils
+pulseaudio pulseaudio-utils alsa-utils alsa-ucm-conf libasound2-plugins
 pciutils usbutils
 box64 proot
 "
@@ -703,6 +703,27 @@ fi
 
 install -m 0755 "$(dirname "$(readlink -f "$0")")/start-desktop.sh" "$ROOTFS/usr/local/bin/start-desktop.sh"
 install -m 0755 "$(dirname "$(readlink -f "$0")")/gpu-setup.sh" "$ROOTFS/usr/local/bin/gpu-setup"
+install -m 0755 "$(dirname "$(readlink -f "$0")")/audio-setup.sh" "$ROOTFS/usr/local/bin/audio-setup"
+
+# PulseAudio runs in system mode here, because the desktop runs as root and a
+# per-user daemon refuses to start as root. System mode needs a socket clients
+# can reach without a login session, and a sink that exists even when the phone
+# exposes no sound card, so nothing that asks for audio stalls.
+SYSTEM_PA="$ROOTFS/etc/pulse/system.pa"
+if [ -f "$SYSTEM_PA" ]; then
+  grep -q 'socket=/run/pulse/native' "$SYSTEM_PA" \
+    || printf 'load-module module-native-protocol-unix auth-anonymous=1 socket=/run/pulse/native\n' >> "$SYSTEM_PA"
+  grep -q 'module-always-sink' "$SYSTEM_PA" \
+    || printf 'load-module module-always-sink\n' >> "$SYSTEM_PA"
+else
+  die "the image has no /etc/pulse/system.pa, so system-mode audio cannot be configured"
+fi
+printf 'PULSE_SERVER=unix:/run/pulse/native\n' > "$ROOTFS/etc/environment"
+mkdir -p "$ROOTFS/etc/profile.d"
+cat > "$ROOTFS/etc/profile.d/90-exe2arm-audio.sh" <<'PROFILE'
+# The sound server is a system instance; every program needs to know where it is.
+export PULSE_SERVER="${PULSE_SERVER:-unix:/run/pulse/native}"
+PROFILE
 
 # --- the graphics stack has to be able to reach a phone's GPU --------------
 # A phone exposes its GPU as kgsl (Qualcomm Adreno), mali (ARM) or a plain DRM

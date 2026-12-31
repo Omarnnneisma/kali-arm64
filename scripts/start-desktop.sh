@@ -47,10 +47,21 @@ fi
 
 # --- audio ------------------------------------------------------------------
 if command -v pulseaudio >/dev/null 2>&1 && ! pgrep -x pulseaudio >/dev/null 2>&1; then
+  # The desktop runs as root, and a per-user PulseAudio refuses to start as
+  # root, so run the system instance and point every program at its socket.
   log "starting PulseAudio"
-  pulseaudio --start --exit-idle-time=-1 --log-target=syslog 2>/dev/null || \
+  mkdir -p /run/pulse 2>/dev/null || true
+  chown pulse:pulse /run/pulse 2>/dev/null || true
+  chmod 755 /run/pulse 2>/dev/null || true
+  if pulseaudio --system --daemonize=yes --disallow-exit --exit-idle-time=-1 \
+       --log-target=syslog 2>/dev/null; then
+    export PULSE_SERVER="unix:/run/pulse/native"
+  else
+    log "system-mode PulseAudio did not start; trying a user instance"
     pulseaudio --daemonize=yes --exit-idle-time=-1 2>/dev/null || true
+  fi
 fi
+export PULSE_SERVER="${PULSE_SERVER:-unix:/run/pulse/native}"
 
 # --- display scaling --------------------------------------------------------
 if [ -x /usr/local/bin/xfce-dpi-autoset ]; then
@@ -61,6 +72,10 @@ fi
 # Record which GPU this device actually has before anything tries to draw.
 # gpu-setup never blocks the desktop: it reports, and says software when there
 # is no usable GPU.
+if command -v audio-setup >/dev/null 2>&1; then
+  audio-setup 2>&1 | while IFS= read -r line; do log "$line"; done
+fi
+
 if command -v gpu-setup >/dev/null 2>&1; then
   gpu-setup 2>&1 | while IFS= read -r line; do log "$line"; done
 fi
