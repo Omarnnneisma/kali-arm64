@@ -93,6 +93,42 @@ jobs:
           echo "--- a windows program through the packaged wine ---"
           printf 'MZ' > /tmp/fake.exe
           /usr/local/bin/exe-launcher /tmp/fake.exe 2>&1 | head -3 || true
+
+          echo "--- the desktop: window manager and desktop manager both up ---"
+          # The app's launcher waits for the window manager before it starts the
+          # desktop, so this is the check that decides whether a user sees
+          # anything at all.
+          export HOME=/root
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          export DISPLAY=:99
+          mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+          Xvfb :99 -screen 0 1080x2400x24 >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          eval "$(dbus-launch --sh-syntax)"
+          setsid xfce4-session >/tmp/session.log 2>&1 &
+          SESSION=$!
+          for i in $(seq 1 20); do
+            sleep 2
+            pgrep -x xfwm4 >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1 && break
+          done
+          echo "xfwm4:    $(pgrep -x xfwm4 | tr '\n' ' ')"
+          echo "xfdesktop:$(pgrep -x xfdesktop | tr '\n' ' ')"
+          echo "panel:    $(pgrep -x xfce4-panel | tr '\n' ' ')"
+          echo "--- session log ---"
+          tail -30 /tmp/session.log
+          pgrep -x xfwm4 >/dev/null 2>&1 || { echo "the window manager never started" >&2; exit 1; }
+          pgrep -x xfdesktop >/dev/null 2>&1 || { echo "xfdesktop never started" >&2; exit 1; }
+          pgrep -x xfce4-panel >/dev/null 2>&1 || { echo "the panel never started" >&2; exit 1; }
+          if grep -qiE 'could not be loaded|failed to load|could not be found' /tmp/session.log; then
+            echo "a desktop component reported a load failure" >&2
+            exit 1
+          fi
+          if grep -qiE 'failed to set the wallpaper|cannot open.*background' /tmp/session.log; then
+            echo "the wallpaper did not apply" >&2
+            exit 1
+          fi
+          kill $SESSION 2>/dev/null || true
+          echo "desktop verified: wm, desktop and panel all running"
           CHROOT
           sudo umount -lf /mnt/rootfs/dev || true
           sudo umount -lf /mnt/rootfs/proc || true
