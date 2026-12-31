@@ -134,6 +134,14 @@ jobs:
           echo "--- window list at capture time ---"
           xwininfo -root -tree 2>/dev/null | grep -vE '^\s+0x[0-9a-f]+ \(has no name\)' | head -15 || true
 
+          echo "--- xfdesktop in the foreground, with its own words ---"
+          xfdesktop --quit >/dev/null 2>&1 || true
+          sleep 1
+          timeout 8 xfdesktop --disable-wm-check >/tmp/xfd-fg.log 2>&1 || true
+          head -20 /tmp/xfd-fg.log 2>/dev/null || echo "no output"
+          echo "--- the desktop channel as the guest sees it ---"
+          xfconf-query -c xfce4-desktop -l -v 2>/dev/null | head -20 || echo "channel empty"
+
           echo "--- set the wallpaper by hand, to separate config from painting ---"
           IMG="/usr/share/backgrounds/exe2arm-$DIRECTION.png"
           ls -l "$IMG" 2>&1
