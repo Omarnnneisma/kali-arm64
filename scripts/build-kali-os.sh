@@ -128,9 +128,11 @@ for d in dev dev/pts proc sys run; do
   MOUNTS+=("$ROOTFS/$d")
 done
 
+# kali-rolling has no -updates suite (asking for one is a 404), and apt needs
+# to be pointed at the Kali keyring explicitly or it looks for the signing key
+# in the wrong place and refuses the repository.
 cat > "$ROOTFS/etc/apt/sources.list" <<EOF
-deb $MIRROR $SUITE main contrib non-free non-free-firmware
-deb $MIRROR $SUITE-updates main contrib non-free non-free-firmware
+deb [signed-by=/usr/share/keyrings/kali-archive-keyring.gpg] $MIRROR $SUITE main contrib non-free non-free-firmware
 EOF
 
 cat > "$ROOTFS/etc/apt/apt.conf.d/99custom" <<'EOF'
