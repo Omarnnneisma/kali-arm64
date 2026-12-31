@@ -1,0 +1,79 @@
+name: x-socket
+
+# Why is there no X socket for wsbridge to connect to?
+#
+# The phone log says the client cannot open :0 because
+# <rootfs>/tmp/.X11-unix/X0 does not exist, with one attempt failing as
+# "connection reset by peer". That is either a server that never started or one
+# that started and died. This runs the guest's own Xvfb as uid 1000, three ways,
+# and reports for each whether the socket appears and whether the server lives:
+#
+#   A  the app's environment as described: env -i, no HOME, no USER
+#   B  the same with HOME, USER and LOGNAME settled to a writable home
+#   C  the same as B, with /tmp/.X11-unix created first and mode 1777
+#
+# It also prints what the archive itself contains in /tmp, which decides whether
+# the directory can be relied on at all.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id whose kali-custom-rootfs artifact should be probed'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - name: Download and unpack
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name kali-custom-rootfs --dir out
+          sudo mkdir -p /mnt/rootfs
+          sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
+          sudo mount --bind /dev /mnt/rootfs/dev
+          sudo mount --bind /proc /mnt/rootfs/proc
+          echo "=== what the archive ships in /tmp ==="
+          sudo ls -la /mnt/rootfs/tmp
+          sudo chroot /mnt/rootfs /bin/bash -lc 'useradd -m -u 1000 -s /bin/bash probe 2>&1 || true; chown -R 1000:1000 /home/probe'
+
+      - name: A - the app environment as described, no HOME and no USER
+        run: |
+          set -euo pipefail
+          R=/mnt/rootfs
+          sudo rm -rf "$R/tmp/.X11-unix" "$R/tmp/.X0-lock" 2>/dev/null || true
+          sudo chroot --userspec=1000:1000 "$R" /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin \
+            /bin/sh -c 'cd /; echo "HOME=${HOME:-unset} USER=${USER:-unset}"; Xvfb :0 -screen 0 1830x824x24 >/tmp/xvfb-A.log 2>&1 & echo started; sleep 5; ls -l /tmp/.X11-unix 2>&1; pgrep -a Xvfb || echo "no Xvfb process"; xdpyinfo -display :0 >/dev/null 2>/tmp/dpy-A.err && echo "display :0 ANSWERS" || echo "display :0 does not answer: $(tail -1 /tmp/dpy-A.err)"; echo "--- server log ---"; tail -5 /tmp/xvfb-A.log' || true
+          sudo pkill -f 'Xvfb :0' 2>/dev/null || true
+
+      - name: B - HOME, USER and LOGNAME settled to a writable home
+        run: |
+          set -euo pipefail
+          R=/mnt/rootfs
+          sudo rm -rf "$R/tmp/.X11-unix" "$R/tmp/.X0-lock" 2>/dev/null || true
+          sudo chroot --userspec=1000:1000 "$R" /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin \
+            HOME=/home/probe USER=probe LOGNAME=probe \
+            /bin/sh -c 'cd /home/probe; echo "HOME=$HOME USER=$USER"; Xvfb :0 -screen 0 1830x824x24 >/tmp/xvfb-B.log 2>&1 & echo started; sleep 5; ls -l /tmp/.X11-unix 2>&1; pgrep -a Xvfb || echo "no Xvfb process"; xdpyinfo -display :0 >/dev/null 2>/tmp/dpy-B.err && echo "display :0 ANSWERS" || echo "display :0 does not answer: $(tail -1 /tmp/dpy-B.err)"; echo "--- server log ---"; tail -5 /tmp/xvfb-B.log' || true
+          sudo pkill -f 'Xvfb :0' 2>/dev/null || true
+
+      - name: C - as B, with the socket directory created first
+        run: |
+          set -euo pipefail
+          R=/mnt/rootfs
+          sudo mkdir -p "$R/tmp/.X11-unix"
+          sudo chmod 1777 "$R/tmp" "$R/tmp/.X11-unix"
+          sudo chroot --userspec=1000:1000 "$R" /usr/bin/env -i PATH=/usr/local/bin:/usr/bin:/bin \
+            HOME=/home/probe USER=probe LOGNAME=probe \
+            /bin/sh -c 'cd /home/probe; Xvfb :0 -screen 0 1830x824x24 >/tmp/xvfb-C.log 2>&1 & echo started; sleep 5; ls -l /tmp/.X11-unix 2>&1; pgrep -a Xvfb || echo "no Xvfb process"; xdpyinfo -display :0 >/dev/null 2>/tmp/dpy-C.err && echo "display :0 ANSWERS" || echo "display :0 does not answer: $(tail -1 /tmp/dpy-C.err)"; echo "--- server log ---"; tail -5 /tmp/xvfb-C.log' || true
+          sudo pkill -f 'Xvfb :0' 2>/dev/null || true
