@@ -460,6 +460,9 @@ zstd -T0 -19 --long=27 -q -f -o "$OUT_DIR/kali-custom-rootfs.tar.zst" "$TARBALL"
 rm -f "$TARBALL"
 ( cd "$OUT_DIR" && sha256sum kali-custom-rootfs.tar.xz kali-custom-rootfs.tar.zst \
     > kali-custom-rootfs.tar.xz.sha256 )
+# One checksum file per archive as well, so a client that fetches the .tar.zst
+# has something with exactly its name to verify against.
+( cd "$OUT_DIR" && sha256sum kali-custom-rootfs.tar.zst > kali-custom-rootfs.tar.zst.sha256 )
 
 log "done"
 ls -lh "$OUT_DIR"/kali-custom-rootfs.tar.*

@@ -276,7 +276,8 @@ jobs:
               --title "$TAG" --notes "Automated build of the custom Wine and the Kali arm64 rootfs."
           fi
           gh release upload "$TAG" --repo "${{ env.ARTIFACTS_REPO }}" --clobber \
-            "out/${ROOTFS_ASSET}" "out/${ROOTFS_ASSET}.sha256" out/kali-custom-rootfs.tar.zst
+            "out/${ROOTFS_ASSET}" "out/${ROOTFS_ASSET}.sha256" \
+            out/kali-custom-rootfs.tar.zst out/kali-custom-rootfs.tar.zst.sha256
 
       - name: Upload the rootfs as a workflow artifact
         uses: actions/upload-artifact@v4
@@ -286,6 +287,7 @@ jobs:
             out/${{ env.ROOTFS_ASSET }}
             out/${{ env.ROOTFS_ASSET }}.sha256
             out/kali-custom-rootfs.tar.zst
+            out/kali-custom-rootfs.tar.zst.sha256
           retention-days: 30
           if-no-files-found: error
 
