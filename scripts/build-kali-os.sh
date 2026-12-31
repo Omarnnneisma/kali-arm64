@@ -631,6 +631,19 @@ text/html=firefox-esr.desktop
 MIMEAPPS
 cp /root/.config/mimeapps.list /etc/xdg/mimeapps.list 2>/dev/null || true
 update-alternatives --set x-www-browser /usr/bin/firefox-esr >/dev/null 2>&1 || true
+# Kali's own default-browser helper reads the user out of $XAUTHORITY and then
+# calls runuser. With no X authority file, which is the normal case here, find
+# walks the filesystem and runuser fails, so the Web Browser entry opens
+# nothing. The alternatives system already knows the browser, so replace the
+# helper with one that just runs it.
+cat > /usr/share/kali-themes/default-browser <<'BROWSER'
+#!/bin/sh
+# Runs whatever the x-www-browser alternative points at, which this image sets
+# to Firefox. Kali's original helper guessed a user from $XAUTHORITY and failed
+# when there was none.
+exec x-www-browser "$@"
+BROWSER
+chmod 0755 /usr/share/kali-themes/default-browser
 # Build the font, icon and linker caches now rather than on the phone's first
 # start: that is most of the difference between a slow and a quick session.
 fc-cache -f >/dev/null 2>&1 || true

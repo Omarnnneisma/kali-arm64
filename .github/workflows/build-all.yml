@@ -404,6 +404,21 @@ jobs:
             command -v "$browser_bin" >/dev/null 2>&1 \
               || { echo "the default browser points at $browser_bin, which is not in the image" >&2; FAILED=1; }
           fi
+          echo "--- does the Web Browser menu entry open a browser ---"
+          /usr/share/kali-themes/default-browser about:blank >/tmp/wrapper.log 2>&1 &
+          WRAPPER=$!
+          BROWSER_UP=no
+          for i in $(seq 1 20); do
+            sleep 2
+            if pgrep -f 'firefox-esr|/usr/lib/firefox-esr/firefox' >/dev/null 2>&1; then BROWSER_UP=yes; break; fi
+          done
+          echo "browser started by the menu entry: $BROWSER_UP"
+          head -6 /tmp/wrapper.log
+          if [ "$BROWSER_UP" != "yes" ]; then
+            echo "the Web Browser entry did not start a browser" >&2; FAILED=1
+          fi
+          pkill -f '/usr/lib/firefox-esr/firefox' 2>/dev/null || true
+          kill $WRAPPER 2>/dev/null || true
           echo "--- does the browser actually start and render a page ---"
           rm -f /tmp/ff.png
           timeout 240 firefox-esr --headless --screenshot /tmp/ff.png about:blank >/tmp/ff.log 2>&1

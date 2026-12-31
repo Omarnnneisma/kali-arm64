@@ -48,6 +48,12 @@ installed.
   `libreoffice-calc.desktop` menu entry is missing or points at a binary that is
   not in the image.
 
+**Also fixed here.** Kali's `default-browser` helper, which the menu's Web
+Browser entry runs, picked a user out of `$XAUTHORITY` and called `runuser`. With
+no X authority file it walked the filesystem and then failed, so the entry
+opened nothing even though it resolved. It is replaced with a helper that runs
+the `x-www-browser` alternative, which this image points at Firefox.
+
 **Proof.** The CI session test runs Firefox headless and requires it to render
 a screenshot of a page, runs LibreOffice headless and requires it to convert a
 document to PDF, resolves each of the three menu entries to its binary, follows
