@@ -66,6 +66,13 @@ jobs:
             export HOME=/root
             export XDG_RUNTIME_DIR=/tmp/runtime-root
             mkdir -p \$XDG_RUNTIME_DIR; chmod 700 \$XDG_RUNTIME_DIR
+            if [ '${{ inputs.direction }}' != 'none' ]; then
+              /usr/local/bin/exe2arm-theme '${{ inputs.direction }}' || echo 'theme apply failed'
+              rm -rf /root/.config/xfce4/xfconf /root/.config/xfce4/panel
+              mkdir -p /root/.config/xfce4
+              cp -r /etc/xdg/xfce4/xfconf /root/.config/xfce4/xfconf
+              cp -r /etc/xdg/xfce4/panel /root/.config/xfce4/panel 2>/dev/null || true
+            fi
             setsid /usr/local/bin/start-desktop.sh >/tmp/desktop.log 2>&1 &
           " || true
           sleep 18
@@ -79,9 +86,9 @@ jobs:
           # A file window and a terminal with real output in it.
           sudo chroot /mnt/rootfs /bin/bash -lc "
             export DISPLAY=127.0.0.1:95 HOME=/root
+            (xfce4-terminal --geometry=70x16 --title exe2arm --command \"bash -lc 'uname -a; echo; hw-detect 2>/dev/null | head -12; echo; df -h / | tail -1'\" >/tmp/term.log 2>&1 &) || true
+            sleep 5
             (thunar /root >/dev/null 2>&1 &) || true
-            sleep 2
-            (xfce4-terminal --geometry=84x20 --command \"bash -lc 'uname -a; echo; hw-detect 2>/dev/null | head -14; echo; df -h / | tail -1'\" >/dev/null 2>&1 &) || true
           " || true
           sleep 10
 
