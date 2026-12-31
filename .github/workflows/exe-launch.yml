@@ -1,0 +1,115 @@
+name: exe-launch
+
+# Does a Windows program actually open a window as a normal user?
+#
+# The four reads showed nothing in the .exe path needs root: the association is
+# a system desktop file, binfmt is not needed under proot, and the prefix is
+# per user. What they did not show is a real .exe running end to end. This does
+# exactly that, as uid 1000, with a window and a capture as the evidence, and
+# prints how long it took.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id whose kali-custom-rootfs artifact should be used'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  launch:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Download and unpack the archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name kali-custom-rootfs --dir out
+          sudo mkdir -p /mnt/rootfs
+          sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
+          sudo mount --bind /dev /mnt/rootfs/dev
+          sudo mount --bind /proc /mnt/rootfs/proc
+          sudo mount --bind /dev/pts /mnt/rootfs/dev/pts 2>/dev/null || sudo mount -t devpts devpts /mnt/rootfs/dev/pts
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq x11-apps imagemagick
+          sudo chroot /mnt/rootfs /bin/bash -lc 'useradd -m -u 1000 -s /bin/bash probe 2>&1 || true; chown -R 1000:1000 /home/probe'
+          echo unpacked
+
+      - name: Run a real Windows program as uid 1000
+        run: |
+          set -euo pipefail
+          Xvfb :95 -screen 0 824x1830x24 -listen tcp -ac >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          export DISPLAY=127.0.0.1:95
+
+          sudo chroot /mnt/rootfs /bin/bash -lc '
+            mkdir -p /tmp/runtime-probe && chown 1000:1000 /tmp/runtime-probe
+          '
+
+          echo "=== the whole test, as uid 1000, in one session ==="
+          sudo chroot --userspec=1000:1000 /mnt/rootfs /bin/bash -lc '
+            export HOME=/home/probe USER=probe LOGNAME=probe
+            export DISPLAY=127.0.0.1:95
+            export XDG_RUNTIME_DIR=/tmp/runtime-probe
+            cd "$HOME"
+
+            echo "--- who we are ---"
+            id; echo "HOME=$HOME"
+
+            echo "--- wine sees ---"
+            wine --version 2>&1 | head -2
+
+            echo "--- creating the prefix the way the launcher does ---"
+            t0=$(date +%s%3N)
+            WINEPREFIX="$HOME/.wine-custom" WINEDLLOVERRIDES="mscoree,mshtml=" \
+              /opt/wine-custom/wine/bin/wineboot -u >/tmp/wineboot.log 2>&1 || true
+            t1=$(date +%s%3N)
+            echo "wineboot took $((t1 - t0)) ms"
+            tail -5 /tmp/wineboot.log 2>&1 || true
+            ls -l "$HOME/.wine-custom/drive_c/windows/notepad.exe" 2>&1 || echo "no notepad.exe in the prefix"
+
+            echo "--- launching it through exe-launcher, exactly as the desktop would ---"
+            t2=$(date +%s%3N)
+            EXE_LAUNCHER_LOG=/tmp/exe-launcher.log \
+              /usr/local/bin/exe-launcher "$HOME/.wine-custom/drive_c/windows/notepad.exe" \
+              >/tmp/exe-run.log 2>&1 &
+            launcher=$!
+            for i in $(seq 1 60); do
+              sleep 1
+              if ! kill -0 "$launcher" 2>/dev/null; then echo "launcher exited after ${i}s"; break; fi
+            done
+            t3=$(date +%s%3N)
+            echo "launcher still running after $((t3 - t2)) ms: $(kill -0 "$launcher" 2>/dev/null && echo yes || echo no)"
+            echo "--- what the launcher said ---"
+            cat /tmp/exe-run.log 2>&1 | head -20
+            cat /tmp/exe-launcher.log 2>&1 | head -10 || true
+          ' || true
+
+          echo
+          echo "=== what is on the screen, captured from the runner ==="
+          xwininfo -root -tree 2>/dev/null | head -20 || echo "no xwininfo"
+          xwd -root -silent > /tmp/shot.xwd 2>/dev/null || true
+          if [ -s /tmp/shot.xwd ]; then
+            convert /tmp/shot.xwd /tmp/exe-launch.png
+            identify /tmp/exe-launch.png
+            convert /tmp/exe-launch.png -format '%[fx:mean]' info: ; echo " (mean pixel value; 0 would be a black screen)"
+          else
+            echo "no capture: xwd produced nothing"
+          fi
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exe-launch
+          path: |
+            /tmp/exe-launch.png
+            /tmp/xvfb.log
+          if-no-files-found: warn
