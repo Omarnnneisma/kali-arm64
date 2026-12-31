@@ -22,6 +22,14 @@ export LC_ALL="${LC_ALL:-en_US.UTF-8}"
 
 log() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 
+# Say who we are, so a prompt reads like a device rather than a build machine.
+if [ -r /etc/hostname ]; then
+  wanted="$(head -1 /etc/hostname)"
+  if [ -n "$wanted" ] && [ "$(hostname 2>/dev/null)" != "$wanted" ]; then
+    hostname "$wanted" 2>/dev/null || true
+  fi
+fi
+
 # --- hardware ---------------------------------------------------------------
 if command -v hw-detect >/dev/null 2>&1; then
   log "probing hardware"

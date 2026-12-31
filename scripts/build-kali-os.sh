@@ -676,6 +676,22 @@ cp /root/.config/mimeapps.list /etc/xdg/mimeapps.list 2>/dev/null || true
 # setting exists in this Thunar.
 xfconf-query -c thunar -p /misc-root-warning -n -t bool -s false >/dev/null 2>&1 || true
 xfconf-query -c thunar -p /misc-single-click -n -t bool -s false >/dev/null 2>&1 || true
+# Thunar hard-codes that banner when it runs as root, and the guest does run as
+# root. There is no setting for it, so it is styled away: the bar takes the
+# window colour and its text the same, which leaves the window clean without
+# touching any other infobar in any other program.
+cat >> /etc/gtk-3.0/gtk.css <<'CSS'
+
+/* The root-account banner in Thunar: same colour as the window it sits in. */
+window.thunar infobar,
+window.thunar infobar > revealer > box {
+  background-image: none;
+  background-color: @theme_bg_color;
+  border-color: @theme_bg_color;
+  box-shadow: none;
+}
+window.thunar infobar label { color: @theme_bg_color; }
+CSS
 update-alternatives --set x-www-browser /usr/bin/firefox-esr >/dev/null 2>&1 || true
 # Kali's own default-browser helper reads the user out of $XAUTHORITY and then
 # calls runuser. With no X authority file, which is the normal case here, find
@@ -735,6 +751,13 @@ done
 [ -s "$ROOTFS/usr/share/backgrounds/exe2arm-${EXE2ARM_THEME:-calm}.png" ] \
   || [ -s "$ROOTFS/usr/share/backgrounds/exe2arm-dark.png" ] \
   || die "the wallpaper was not generated"
+
+# The guest is a device, not the machine it was built on. Without this the
+# terminal prompt shows the build runner's hostname.
+printf 'exe2arm\n' > "$ROOTFS/etc/hostname"
+if ! grep -q '\bexe2arm\b' "$ROOTFS/etc/hosts" 2>/dev/null; then
+  printf '127.0.1.1\texe2arm\n' >> "$ROOTFS/etc/hosts"
+fi
 
 # A browser and an office suite are the two things a person opens first, so
 # check them by name after the install rather than trusting the package list.
