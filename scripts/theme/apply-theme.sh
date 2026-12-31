@@ -141,7 +141,7 @@ build_panels() {
     done
   } > "$CONF/xfce4-panel.xml"
 
-  local panel_id=1 global=0 sep_n=0 clock_n=0 launcher_n=0
+  local panel_id=1 global=0 sep_n=0 clock_n=0 launcher_n=0 whisker_n=0
   local plugins_xml=""
 
   for spec in "${specs[@]}"; do
@@ -189,6 +189,18 @@ build_panels() {
       plugins_xml="$plugins_xml
     <property name=\"plugin-$pid\" type=\"string\" value=\"$type\"/>"
       case "$type" in
+        whiskermenu)
+          # A word, not an icon: no stock XFCE logo, and nothing that would
+          # have to change if the app's mark changes.
+          whisker_n=$((whisker_n + 1))
+          case "$DIRECTION" in
+            technical)
+              printf '[Configuration]\nbutton-title=menu\nshow-button-icon=false\nshow-button-title=true\nbutton-single-row=false\nmenu-width=320\nmenu-height=440\n' \
+                > "$PANEL_RC/whiskermenu-$whisker_n.rc" ;;
+            *)
+              printf '[Configuration]\nbutton-title=Apps\nshow-button-icon=false\nshow-button-title=true\nmenu-width=340\nmenu-height=480\n' \
+                > "$PANEL_RC/whiskermenu-$whisker_n.rc" ;;
+          esac ;;
         launcher)
           launcher_n=$((launcher_n + 1))
           printf '[Configuration]\nitems=%s\n' "$arg" > "$PANEL_RC/launcher-$launcher_n.rc" ;;
