@@ -1,0 +1,71 @@
+name: browser-probe
+
+# Asks an already-built rootfs archive what the desktop's Web Browser entry
+# actually launches. Reads the entry, runs it, and shows which process appears,
+# because a .desktop file that resolves can still open nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id whose kali-custom-rootfs artifact should be probed'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Download the rootfs artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name kali-custom-rootfs --dir out
+          ls -lh out
+
+      - name: Unpack it
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /mnt/rootfs
+          sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
+          sudo mount --bind /dev /mnt/rootfs/dev
+          sudo mount --bind /proc /mnt/rootfs/proc
+
+      - name: What the Web Browser entry is, and what it starts
+        run: |
+          set -euo pipefail
+          sudo chroot /mnt/rootfs /bin/bash -euo pipefail <<'CHROOT'
+          export DISPLAY=:97
+          export XDG_RUNTIME_DIR=/tmp/rr
+          export HOME=/root
+          mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+          Xvfb :97 -screen 0 1080x2400x24 >/tmp/xvfb.log 2>&1 &
+          sleep 3
+
+          echo "--- the menu entry ---"
+          cat /usr/share/applications/default-browser.desktop 2>/dev/null || echo "no default-browser.desktop"
+          echo "--- what xdg says the default browser is ---"
+          xdg-settings get default-web-browser 2>&1 || true
+          echo "--- the alternatives chain ---"
+          update-alternatives --query x-www-browser 2>&1 | head -12 || true
+          echo "--- the wrapper itself ---"
+          sed -n '1,40p' /usr/share/kali-themes/default-browser 2>&1 || echo "no wrapper"
+          echo "--- running the wrapper ---"
+          ( /usr/share/kali-themes/default-browser about:blank >/tmp/wrap.log 2>&1 & echo $! >/tmp/wrap.pid )
+          for i in $(seq 1 12); do sleep 5; pgrep -f 'firefox|chromium' >/dev/null 2>&1 && break; done
+          echo "--- processes that came up ---"
+          ps -eo pid,args 2>/dev/null | grep -Ei 'firefox|chromium|default-browser|x-www' | grep -v grep | head -12 || echo "nothing matching"
+          echo "--- wrapper output ---"
+          head -25 /tmp/wrap.log 2>/dev/null || true
+          echo "--- windows on the display ---"
+          xwininfo -root -tree 2>/dev/null | grep -iE 'firefox|chromium|mozilla' | head -5 || echo "no browser window"
+          pkill -f firefox-esr 2>/dev/null || true
+          pkill -f /usr/lib/firefox-esr 2>/dev/null || true
+          CHROOT
