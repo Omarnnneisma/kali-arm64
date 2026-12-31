@@ -23,6 +23,9 @@ permissions:
 jobs:
   launch:
     runs-on: ubuntu-24.04-arm
+    # The whole test is unpack, a prefix, and 45 seconds of a program running.
+    # Anything past this is a hang, not slowness.
+    timeout-minutes: 20
     steps:
       - name: Download and unpack the archive
         env:
@@ -87,14 +90,12 @@ jobs:
               waited=$((waited + 1))
             done
             if kill -0 "$launcher" 2>/dev/null; then
-              echo "launcher still running after ${waited}s"
+              echo "launcher still running after ${waited}s, which is a window on screen"
             else
               echo "launcher exited after ${waited}s"
             fi
             echo "--- what the launcher said ---"
             cat /tmp/exe-run.log 2>&1 | head -30
-            echo "--- exit status, if it is already gone ---"
-            wait "$launcher" 2>/dev/null || echo "wait returned $?"
 
             echo "--- where the launcher log landed, and what is in it ---"
             for p in "${XDG_RUNTIME_DIR:-}/exe-launcher.log" "$HOME/.cache/exe-launcher.log" "/tmp/exe-launcher-$(id -u).log" /var/log/exe-launcher.log; do
