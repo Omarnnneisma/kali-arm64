@@ -651,8 +651,11 @@ for app in firefox-esr.desktop libreoffice-writer.desktop libreoffice-calc.deskt
   case "$binary" in
     /*) [ -x "$ROOTFS$binary" ] || die "$app points at $binary, which is not in the image" ;;
     *) [ -n "$binary" ] || die "$app has no Exec line"
-       ls "$ROOTFS"/usr/bin/"$binary" "$ROOTFS"/usr/local/bin/"$binary" >/dev/null 2>&1 \
-         || die "$app points at $binary, which is not in the image" ;;
+       if [ ! -x "$ROOTFS/usr/bin/$binary" ] \
+          && [ ! -x "$ROOTFS/usr/local/bin/$binary" ] \
+          && [ ! -x "$ROOTFS/bin/$binary" ]; then
+         die "$app points at $binary, which is not in the image"
+       fi ;;
   esac
 done
 
