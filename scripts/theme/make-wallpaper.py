@@ -192,9 +192,9 @@ def main():
     elif args.mode == "focus" and wide:
         # Same rule as calm: the mark lives where a window does not open, low
         # and right, above the dock rather than behind the first window.
-        canvas.glow(args.width * 0.78, args.height * 0.66, short * 0.75,
+        canvas.glow(args.width * 0.82, args.height * 0.78, short * 0.62,
                     accent, 0.13)
-        canvas.mark(args.width * 0.78, args.height * 0.66, short * 0.34,
+        canvas.mark(args.width * 0.82, args.height * 0.78, short * 0.26,
                     accent, deep, 0.18)
         canvas.band(int(args.height * 0.90), max(2, short // 400), accent, 0.10)
     elif args.mode == "calm":
