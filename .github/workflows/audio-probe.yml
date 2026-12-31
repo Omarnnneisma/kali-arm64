@@ -44,16 +44,18 @@ jobs:
           export HOME=/root
           echo "--- the pulse user and its groups ---"
           getent passwd pulse || echo "no pulse user"
-          getent group pulse-access || echo "no pulse-access group"
-          echo "--- the socket directory ---"
-          ls -ld /run/pulse /var/run/pulse 2>&1 || true
-          echo "--- system.pa tail ---"
-          tail -6 /etc/pulse/system.pa 2>&1 || echo "no system.pa"
-          echo "--- system mode, errors visible ---"
-          timeout 15 pulseaudio --system --daemonize=no --log-target=stderr -vv 2>&1 | head -30 || echo "exit: $?"
-          echo "--- user mode as root, errors visible ---"
-          timeout 10 pulseaudio --daemonize=no --log-target=stderr -v 2>&1 | head -15 || echo "exit: $?"
-          echo "--- is a socket there now ---"
-          ls -l /run/pulse 2>&1 || true
-          pactl info 2>&1 | head -8 || true
+          echo "--- system.pa: every socket line ---"
+          grep -n 'native-protocol\|socket\|module-always-sink' /etc/pulse/system.pa || echo "no socket lines"
+          echo "--- start it the way start-desktop does ---"
+          mkdir -p /run/pulse; chown pulse:pulse /run/pulse; chmod 755 /run/pulse
+          pulseaudio --system --disallow-exit --log-target=stderr >/tmp/pa.log 2>&1 &
+          sleep 6
+          echo "--- /run/pulse ---"
+          ls -la /run/pulse 2>&1 || true
+          echo "--- what it said ---"
+          grep -iE 'socket|native|fail|error|denied|EACCES|module-always|sink' /tmp/pa.log | head -20 || true
+          echo "--- clients ---"
+          PULSE_SERVER=unix:/run/pulse/native pactl info 2>&1 | head -10 || true
+          echo "--- default socket path it chose ---"
+          grep -i 'socket' /tmp/pa.log | head -10 || true
           CHROOT
