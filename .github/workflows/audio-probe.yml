@@ -1,0 +1,59 @@
+name: audio-probe
+
+# Asks an already-built rootfs archive why PulseAudio will not start, by running
+# it with its own errors visible instead of redirected away.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id whose kali-custom-rootfs artifact should be probed'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Download the rootfs artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name kali-custom-rootfs --dir out
+          ls -lh out
+
+      - name: Unpack it
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /mnt/rootfs
+          sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
+          sudo mount --bind /dev /mnt/rootfs/dev
+          sudo mount --bind /proc /mnt/rootfs/proc
+
+      - name: Why PulseAudio does not start
+        run: |
+          set -euo pipefail
+          sudo chroot /mnt/rootfs /bin/bash -euo pipefail <<'CHROOT'
+          export HOME=/root
+          echo "--- the pulse user and its groups ---"
+          getent passwd pulse || echo "no pulse user"
+          getent group pulse-access || echo "no pulse-access group"
+          echo "--- the socket directory ---"
+          ls -ld /run/pulse /var/run/pulse 2>&1 || true
+          echo "--- system.pa tail ---"
+          tail -6 /etc/pulse/system.pa 2>&1 || echo "no system.pa"
+          echo "--- system mode, errors visible ---"
+          timeout 15 pulseaudio --system --daemonize=no --log-target=stderr -vv 2>&1 | head -30 || echo "exit: $?"
+          echo "--- user mode as root, errors visible ---"
+          timeout 10 pulseaudio --daemonize=no --log-target=stderr -v 2>&1 | head -15 || echo "exit: $?"
+          echo "--- is a socket there now ---"
+          ls -l /run/pulse 2>&1 || true
+          pactl info 2>&1 | head -8 || true
+          CHROOT
