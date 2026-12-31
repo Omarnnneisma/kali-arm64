@@ -79,8 +79,15 @@ fi
 
 VK_DEVICE=""
 if command -v vulkaninfo >/dev/null 2>&1; then
-  VK_DEVICE=$(vulkaninfo --summary 2>/dev/null \
-    | sed -n 's/^ *deviceName *= *//p' | head -1)
+  VK_OUT=$(vulkaninfo --summary 2>&1 || true)
+  # vulkaninfo pads the field names with spaces, and the driver line is the
+  # useful one when the device name is generic, so take whichever is there.
+  VK_DEVICE=$(printf '%s\n' "$VK_OUT" \
+    | sed -n 's/^[[:space:]]*deviceName[[:space:]]*=[[:space:]]*//p' | head -1)
+  if [ -z "$VK_DEVICE" ]; then
+    VK_DEVICE=$(printf '%s\n' "$VK_OUT" \
+      | sed -n 's/^[[:space:]]*driverName[[:space:]]*=[[:space:]]*//p' | head -1)
+  fi
 fi
 
 is_software() {

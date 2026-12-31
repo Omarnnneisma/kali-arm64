@@ -347,7 +347,10 @@ jobs:
           echo "--- opengl renderer under the running display ---"
           glxinfo -B 2>&1 | sed -n 's/^ *OpenGL renderer string: */renderer: /p' | head -2 || true
           echo "--- vulkan devices ---"
-          vulkaninfo --summary 2>&1 | sed -n 's/^ *deviceName *= */device: /p' | head -3 || true
+          vulkaninfo --summary >/tmp/vk.txt 2>&1; VK_EXIT=$?
+          echo "vulkaninfo exit: $VK_EXIT"
+          head -20 /tmp/vk.txt
+          [ "$VK_EXIT" = "0" ] || { echo "vulkaninfo failed in the image" >&2; FAILED=1; }
           # No GPU exists in this emulated build, so the honest verdict is
           # software. A tool that claimed hardware here would be lying to the
           # phone, and that is what this checks.
@@ -359,7 +362,7 @@ jobs:
           fi
           grep -q '"verdict": "software"' /etc/exe2arm/gpu.json \
             || { echo "gpu-setup did not record a software verdict" >&2; FAILED=1; }
-          vulkaninfo --summary 2>/dev/null | grep -qi 'llvmpipe\|lavapipe\|software' \
+          grep -qi 'llvmpipe\|lavapipe\|software' /tmp/vk.txt \
             || { echo "Vulkan has no usable device in the image" >&2; FAILED=1; }
           [ "$FAILED" = "0" ] || exit 1
           echo "graphics verified: the stack renders, and the image tells the truth about the GPU"

@@ -1,0 +1,76 @@
+name: gpu-probe
+
+# Asks an already-built rootfs archive what its graphics stack actually does,
+# without rebuilding it. Prints the raw OpenGL and Vulkan output so the answer
+# is visible in the log rather than inferred from a filter.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id whose kali-custom-rootfs artifact should be probed'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Download the rootfs artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name kali-custom-rootfs --dir out
+          ls -lh out
+
+      - name: Unpack it
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /mnt/rootfs
+          sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
+          sudo mount --bind /dev /mnt/rootfs/dev
+          sudo mount --bind /proc /mnt/rootfs/proc
+
+      - name: What is installed
+        run: |
+          set -euo pipefail
+          sudo chroot /mnt/rootfs /bin/bash -euo pipefail <<'CHROOT'
+          echo "--- vulkan drivers ---"
+          ls -1 /usr/share/vulkan/icd.d/ 2>&1 || true
+          echo "--- mesa back ends ---"
+          ls -1 /usr/lib/*/dri/ 2>/dev/null | grep -E 'kgsl|msm|panfrost|panthor|swrast|kms_swrast' || echo none
+          echo "--- tools ---"
+          for t in vulkaninfo glxinfo gpu-setup; do
+            printf '%-12s %s\n' "$t" "$(command -v $t || echo MISSING)"
+          done
+          echo "--- vulkaninfo exit code and raw output ---"
+          vulkaninfo --summary >/tmp/vk.txt 2>&1; echo "vulkaninfo exit: $?"
+          head -40 /tmp/vk.txt
+          echo "--- device names ---"
+          grep -E 'deviceName|driverName|driverInfo' /tmp/vk.txt | head -6 || echo "no device lines"
+          CHROOT
+
+      - name: What it renders
+        run: |
+          set -euo pipefail
+          sudo chroot /mnt/rootfs /bin/bash -euo pipefail <<'CHROOT'
+          export DISPLAY=:98
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+          Xvfb :98 -screen 0 1080x2400x24 >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          echo "--- gpu-setup ---"
+          gpu-setup || true
+          echo "--- glxinfo -B (raw) ---"
+          glxinfo -B >/tmp/gl.txt 2>&1; echo "glxinfo exit: $?"
+          head -20 /tmp/gl.txt
+          echo "--- gpu.json ---"
+          cat /etc/exe2arm/gpu.json 2>/dev/null || echo "gpu.json was not written"
+          CHROOT
