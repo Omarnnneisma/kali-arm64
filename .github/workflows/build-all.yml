@@ -370,7 +370,7 @@ jobs:
           for b in firefox-esr libreoffice lowriter localc; do
             printf '%-14s %s\n' "$b" "$(command -v $b || echo MISSING)"
           done
-          echo "firefox:    $(firefox-esr --version 2>&1 | head -1)"
+          echo "firefox:    $(firefox-esr --version 2>&1 | head -2 | tr '\n' ' ')"
           echo "office:     $(libreoffice --version 2>&1 | head -1)"
           for d in firefox-esr.desktop libreoffice-writer.desktop libreoffice-calc.desktop; do
             entry="/usr/share/applications/$d"
@@ -388,6 +388,34 @@ jobs:
           done
           echo "--- the default browser a link would open ---"
           xdg-settings get default-web-browser 2>/dev/null || echo "not set"
+          DEFAULT_BROWSER="$(xdg-settings get default-web-browser 2>/dev/null || true)"
+          if [ -n "$DEFAULT_BROWSER" ] && [ -f "/usr/share/applications/$DEFAULT_BROWSER" ]; then
+            browser_exec="$(awk -F= '/^Exec=/{print $2; exit}' "/usr/share/applications/$DEFAULT_BROWSER")"
+            browser_bin="$(printf '%s' "$browser_exec" | sed 's/^env //; s/%[a-zA-Z]//g' | awk '{print $1}')"
+            echo "$DEFAULT_BROWSER -> $browser_exec"
+            command -v "$browser_bin" >/dev/null 2>&1 \
+              || { echo "the default browser points at $browser_bin, which is not in the image" >&2; FAILED=1; }
+          fi
+          echo "--- does the browser actually start and render a page ---"
+          rm -f /tmp/ff.png
+          timeout 240 firefox-esr --headless --screenshot /tmp/ff.png about:blank >/tmp/ff.log 2>&1
+          echo "firefox exit: $?"
+          head -4 /tmp/ff.log
+          if [ -s /tmp/ff.png ]; then
+            echo "firefox rendered a screenshot: $(stat -c %s /tmp/ff.png) bytes"
+          else
+            echo "firefox did not render a page" >&2; FAILED=1
+          fi
+          echo "--- does the office suite actually convert a document ---"
+          printf 'exe2arm office test\nsecond line\n' > /tmp/office.txt
+          timeout 300 libreoffice --headless --convert-to pdf --outdir /tmp /tmp/office.txt >/tmp/lo.log 2>&1
+          echo "libreoffice exit: $?"
+          head -4 /tmp/lo.log
+          if [ -s /tmp/office.pdf ]; then
+            echo "libreoffice produced a PDF: $(stat -c %s /tmp/office.pdf) bytes"
+          else
+            echo "libreoffice did not produce a PDF" >&2; FAILED=1
+          fi
           echo "--- every menu entry that points at nothing ---"
           DANGLING=0
           for f in /usr/share/applications/*.desktop; do

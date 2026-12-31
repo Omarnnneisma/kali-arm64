@@ -20,11 +20,12 @@ installed.
   `libreoffice-calc.desktop` menu entry is missing or points at a binary that is
   not in the image.
 
-**Proof.** The CI session test prints the version each program reports when it
-is run, resolves every one of those menu entries to its binary, prints the
-default web browser, and lists every menu entry in the image that points at
-nothing. A run where the browser or the office suite is missing, or where their
-menu entries do not resolve, fails the build.
+**Proof.** The CI session test runs Firefox headless and requires it to render
+a screenshot of a page, runs LibreOffice headless and requires it to convert a
+document to PDF, resolves each of the three menu entries to its binary, follows
+the default browser entry to the program it names, and lists every menu entry in
+the image that points at nothing. A run where either program fails to produce
+its output, or where a menu entry dangles, fails the build.
 
 ## Cycle 3 — the image knows which GPU it has, and says so
 

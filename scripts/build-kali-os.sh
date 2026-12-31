@@ -619,6 +619,18 @@ xdg-mime default firefox-esr.desktop text/html >/dev/null 2>&1 || true
 xdg-mime default libreoffice-writer.desktop application/msword >/dev/null 2>&1 || true
 xdg-mime default libreoffice-writer.desktop application/vnd.oasis.opendocument.text >/dev/null 2>&1 || true
 xdg-mime default libreoffice-calc.desktop application/vnd.oasis.opendocument.spreadsheet >/dev/null 2>&1 || true
+# The XFCE menu opens whatever the default browser entry names, and Kali ships
+# its own default-browser.desktop, so point the alternative and the per-user
+# list at Firefox as well instead of relying on one of them alone.
+mkdir -p /root/.config
+cat > /root/.config/mimeapps.list <<'MIMEAPPS'
+[Default Applications]
+x-scheme-handler/http=firefox-esr.desktop
+x-scheme-handler/https=firefox-esr.desktop
+text/html=firefox-esr.desktop
+MIMEAPPS
+cp /root/.config/mimeapps.list /etc/xdg/mimeapps.list 2>/dev/null || true
+update-alternatives --set x-www-browser /usr/bin/firefox-esr >/dev/null 2>&1 || true
 # Build the font, icon and linker caches now rather than on the phone's first
 # start: that is most of the difference between a slow and a quick session.
 fc-cache -f >/dev/null 2>&1 || true
