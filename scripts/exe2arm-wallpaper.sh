@@ -61,7 +61,7 @@ if command -v feh >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
   fi
 fi
 
-if [ "$PAINTED" = "no" ] && command -v xfdesktop >/dev/null 2>&1; then
+if [ "$PAINTED" = "no" ] && command -v xfdesktop >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1; then
   xfdesktop --reload >/dev/null 2>&1 || true
   PAINTED="xfdesktop-reload"
 fi

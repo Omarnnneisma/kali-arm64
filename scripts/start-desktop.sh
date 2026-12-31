@@ -145,7 +145,17 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   sleep 0.5
 done
 start_component xfce4-panel xfce4-panel
-start_component xfdesktop xfdesktop
+# xfdesktop draws a full-screen window over the root and paints it itself. In
+# this image it cannot load the backdrop (its image loader falls back when its
+# sandbox is unavailable), so it covers the root with an empty window and the
+# wallpaper never appears, no matter who paints the root underneath. The theme
+# turns desktop icons off, so it is not started at all; the wallpaper is painted
+# on the root window by exe2arm-wallpaper.
+if [ "${EXE2ARM_DESKTOP_ICONS:-0}" = "1" ]; then
+  start_component xfdesktop xfdesktop
+else
+  log "desktop icons are off, so xfdesktop is not started; the wallpaper is painted on the root window"
+fi
 
 if ! pgrep -x xfwm4 >/dev/null 2>&1; then
   log "no window manager; falling back to xfce4-session"
