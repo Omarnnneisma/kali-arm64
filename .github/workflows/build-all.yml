@@ -355,8 +355,15 @@ jobs:
             echo "panel geometry:   ${PANEL_GEOM:-none}"
             echo "desktop geometry: ${DESK_GEOM:-none}"
             PW="${PANEL_GEOM%%x*}"
-            [ -n "$PANEL_GEOM" ] && [ "${PW:-0}" -ge 1000 ] \
-              || { echo "the panel window is missing or collapsed (${PANEL_GEOM:-none})" >&2; FAILED=1; }
+            # The panel is not required to span the screen: a theme may give it
+            # only as much width as its items need, which is what calm does.
+            # What must never happen is the 10x10 leader window being mistaken
+            # for the panel, or a panel wider than the screen it sits on, so
+            # the check is a fraction of the real screen width at both ends.
+            SW="$(xwininfo -root 2>/dev/null | awk '/Width:/{print $2; exit}')"
+            MINW=$(( ${SW:-1080} * 30 / 100 ))
+            [ -n "$PANEL_GEOM" ] && [ "${PW:-0}" -ge "$MINW" ] && [ "${PW:-0}" -le "${SW:-1080}" ] \
+              || { echo "the panel window is missing or collapsed (${PANEL_GEOM:-none}, screen ${SW:-unknown} wide)" >&2; FAILED=1; }
             if [ -z "$DESK_GEOM" ]; then
               # xfdesktop paints the root window when it has no icons to draw,
               # so a missing Desktop window is reported, not fatal, as long as
