@@ -180,22 +180,29 @@ wireshark-common tshark tcpdump netcat-openbsd socat whois bind9-dnsutils
 metasploit-framework
 "
 
+# The package lists above are written across several lines for readability. A
+# heredoc inserts a variable's value literally, newlines and all, so they have to
+# be flattened first: otherwise the chroot script receives "nmap sqlmap ..." as
+# its own line and tries to run nmap as a command.
+PKGS_WANTED_FLAT="$(printf '%s' "$PKGS_ESSENTIALS $PKGS_DESKTOP $PKGS_DRIVERS" | tr '\n' ' ')"
+PKGS_ARSENAL_FLAT="$(printf '%s' "$PKGS_ARSENAL" | tr '\n' ' ')"
+
 log "installing packages (apt inside the chroot)"
 chroot "$ROOTFS" /bin/bash -euo pipefail <<CHROOT
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 # One wrong name would abort the whole install and cost the entire build, so
 # check each one against what this suite actually carries first.
-WANTED="$PKGS_ESSENTIALS $PKGS_DESKTOP $PKGS_DRIVERS"
+WANTED="$PKGS_WANTED_FLAT"
 KEEP=""; DROP=""
 for p in \$WANTED; do
   if apt-cache show "\$p" >/dev/null 2>&1; then KEEP="\$KEEP \$p"; else DROP="\$DROP \$p"; fi
 done
 if [ -n "\$DROP" ]; then echo "not in this suite, skipped:\$DROP" >&2; fi
 apt-get install -y --no-install-recommends \$KEEP
-apt-get install -y --no-install-recommends $PKGS_ARSENAL || {
+apt-get install -y --no-install-recommends $PKGS_ARSENAL_FLAT || {
   echo "warning: part of the arsenal failed to install; retrying individually" >&2
-  for p in $PKGS_ARSENAL; do
+  for p in $PKGS_ARSENAL_FLAT; do
     apt-get install -y --no-install-recommends "\$p" || echo "warning: \$p unavailable" >&2
   done
 }
