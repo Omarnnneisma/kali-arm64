@@ -127,7 +127,7 @@ jobs:
             sleep 5
             (xfce4-terminal --geometry=70x16 --title exe2arm-cmd --command \"bash -lc 'uname -a; hw-detect 2>/dev/null | head -8'\" >/tmp/term.log 2>&1 &) || true
             sleep 5
-            (thunar /root >/dev/null 2>&1 &) || true
+            (pcmanfm /root >/dev/null 2>&1 &) || true
           " || true
           sleep 10
 
