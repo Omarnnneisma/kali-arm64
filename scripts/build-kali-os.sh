@@ -164,7 +164,7 @@ xfce4 xfce4-goodies xfce4-terminal thunar thunar-archive-plugin
 thunar-volman xfce4-taskmanager xfce4-pulseaudio-plugin
 desktop-file-utils shared-mime-info xdg-utils x11-xserver-utils
 xserver-xorg-core xserver-xorg-video-dummy xinit
-kali-themes xfce4-whiskermenu-plugin gnome-themes-extra xvfb x11-utils
+kali-themes xfce4-whiskermenu-plugin gnome-themes-extra xvfb x11-utils x11-apps
 "
 
 # A desktop without a browser and without a way to open a document is not a
@@ -511,6 +511,23 @@ for d in "$ROOTFS/root" "$ROOTFS/etc/skel"; do
      "$d/.config/xfce4/xfconf/xfce-perchannel-xml/" 2>/dev/null || true
 done
 
+# --- the look --------------------------------------------------------------
+# One coherent identity for the whole desktop, applied from one palette file.
+# The theme lives in the image so it can be switched on the device, and the
+# build applies one direction now so a fresh install already looks deliberate.
+THEME_DIR="$(dirname "$(readlink -f "$0")")/theme"
+if [ -d "$THEME_DIR" ]; then
+  install -d "$ROOTFS/usr/local/share/exe2arm/theme"
+  install -m 0755 "$THEME_DIR/apply-theme.sh" "$ROOTFS/usr/local/share/exe2arm/theme/apply-theme.sh"
+  install -m 0644 "$THEME_DIR/palette.env" "$ROOTFS/usr/local/share/exe2arm/theme/palette.env"
+  install -m 0755 "$THEME_DIR/make-wallpaper.py" "$ROOTFS/usr/local/share/exe2arm/theme/make-wallpaper.py"
+  install -m 0755 "$THEME_DIR/apply-theme.sh" "$ROOTFS/usr/local/bin/exe2arm-theme"
+  EXE2ARM_THEME="${EXE2ARM_THEME:-calm}"
+  bash "$THEME_DIR/apply-theme.sh" "$EXE2ARM_THEME" "$ROOTFS" \
+    || die "the $EXE2ARM_THEME theme did not apply"
+  log "applied the $EXE2ARM_THEME theme"
+fi
+
 # GTK theme for a fresh user, written where GTK looks before any session runs.
 for d in "$ROOTFS/root" "$ROOTFS/etc/skel"; do
   install -d "$d/.config/gtk-3.0" "$d/.config/gtk-2.0"
@@ -686,7 +703,9 @@ for plugin in whiskermenu tasklist separator systray clock; do
 done
 [ -d "$ROOTFS/usr/share/themes/Kali-Dark" ] || die "Kali-Dark theme is not in the image"
 [ -d "$ROOTFS/usr/share/icons/Flat-Remix-Blue-Dark" ] || die "the dark icon theme is not in the image"
-[ -s "$ROOTFS/usr/share/backgrounds/exe2arm-dark.png" ] || die "the wallpaper was not generated"
+[ -s "$ROOTFS/usr/share/backgrounds/exe2arm-${EXE2ARM_THEME:-calm}.png" ] \
+  || [ -s "$ROOTFS/usr/share/backgrounds/exe2arm-dark.png" ] \
+  || die "the wallpaper was not generated"
 
 # A browser and an office suite are the two things a person opens first, so
 # check them by name after the install rather than trusting the package list.
