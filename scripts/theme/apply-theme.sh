@@ -247,7 +247,10 @@ build_panels() {
 
 case "$DIRECTION" in
   calm)
-    build_panels "p=6;x=0;y=0#100#34#whiskermenu launcher:xfce4-terminal.desktop launcher:pcmanfm.desktop launcher:firefox-esr.desktop separator:true clock" ;;
+    # Calm's bar carries five things. Across a full 1830 pixel width they bunch
+    # into the left ninth and the rest of the bar is empty, which reads as a
+    # fragment rather than a bar, so the bar is only as wide as its contents.
+    build_panels "p=6;x=0;y=0#38#34#whiskermenu launcher:xfce4-terminal.desktop launcher:pcmanfm.desktop launcher:firefox-esr.desktop separator:true clock" ;;
   technical)
     build_panels "p=12;x=0;y=0#100#52#whiskermenu launcher:xfce4-terminal.desktop launcher:pcmanfm.desktop launcher:firefox-esr.desktop launcher:libreoffice-writer.desktop separator:true clock
 p=6;x=0;y=0#100#22#separator:true systray clock" ;;
