@@ -161,7 +161,7 @@ fonts-liberation fonts-noto-extra fonts-hosny-amiri
 
 PKGS_DESKTOP="
 xfce4 xfce4-goodies xfce4-terminal thunar thunar-archive-plugin
-thunar-volman xfce4-taskmanager xfce4-pulseaudio-plugin
+thunar-volman xfce4-taskmanager xfce4-pulseaudio-plugin pcmanfm
 desktop-file-utils shared-mime-info xdg-utils x11-xserver-utils
 xserver-xorg-core xserver-xorg-video-dummy xinit
 kali-themes xfce4-whiskermenu-plugin gnome-themes-extra xvfb x11-utils x11-apps feh bubblewrap
@@ -660,6 +660,10 @@ xdg-mime default firefox-esr.desktop text/html >/dev/null 2>&1 || true
 xdg-mime default libreoffice-writer.desktop application/msword >/dev/null 2>&1 || true
 xdg-mime default libreoffice-writer.desktop application/vnd.oasis.opendocument.text >/dev/null 2>&1 || true
 xdg-mime default libreoffice-calc.desktop application/vnd.oasis.opendocument.spreadsheet >/dev/null 2>&1 || true
+# Thunar paints a hard-coded "you are using the root account" banner whenever it
+# runs as root, and this desktop runs as root, so the file manager is pcmanfm:
+# same job, no warning about a situation that is not going to change.
+xdg-mime default pcmanfm.desktop inode/directory >/dev/null 2>&1 || true
 # The XFCE menu opens whatever the default browser entry names, and Kali ships
 # its own default-browser.desktop, so point the alternative and the per-user
 # list at Firefox as well instead of relying on one of them alone.

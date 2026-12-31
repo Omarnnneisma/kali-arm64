@@ -179,7 +179,22 @@ def main():
     canvas = Canvas(args.width, args.height, rgb(args.bg), rgb(args.bg2))
     short = min(args.width, args.height)
 
-    if args.mode == "calm":
+    wide = args.width > args.height
+
+    if args.mode == "calm" and wide:
+        # On a wide screen the middle is where windows go, so the mark sits to
+        # one side where it can still be seen behind them.
+        canvas.glow(args.width * 0.24, args.height * 0.44, short * 0.80,
+                    accent, 0.11)
+        canvas.mark(args.width * 0.24, args.height * 0.44, short * 0.34,
+                    accent, deep, 0.22)
+    elif args.mode == "focus" and wide:
+        canvas.glow(args.width * 0.80, args.height * 0.40, short * 0.85,
+                    accent, 0.13)
+        canvas.mark(args.width * 0.80, args.height * 0.40, short * 0.40,
+                    accent, deep, 0.18)
+        canvas.band(int(args.height * 0.80), max(2, short // 400), accent, 0.10)
+    elif args.mode == "calm":
         # The mark sits centred and low, with a wide, quiet glow behind it.
         canvas.glow(args.width * 0.5, args.height * 0.46, short * 0.75,
                     accent, 0.10)

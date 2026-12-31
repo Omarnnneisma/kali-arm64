@@ -245,12 +245,12 @@ build_panels() {
 
 case "$DIRECTION" in
   calm)
-    build_panels "p=6;x=0;y=0#100#34#whiskermenu launcher:xfce4-terminal.desktop launcher:thunar.desktop launcher:firefox-esr.desktop separator:true clock" ;;
+    build_panels "p=6;x=0;y=0#100#34#whiskermenu launcher:xfce4-terminal.desktop launcher:pcmanfm.desktop launcher:firefox-esr.desktop separator:true clock" ;;
   technical)
-    build_panels "p=2;x=0;y=0#100#52#whiskermenu launcher:xfce4-terminal.desktop launcher:thunar.desktop launcher:firefox-esr.desktop launcher:libreoffice-writer.desktop separator:true clock
+    build_panels "p=12;x=0;y=0#100#52#whiskermenu launcher:xfce4-terminal.desktop launcher:pcmanfm.desktop launcher:firefox-esr.desktop launcher:libreoffice-writer.desktop separator:true clock
 p=6;x=0;y=0#100#22#separator:true systray clock" ;;
   focus)
-    build_panels "p=10;x=0;y=0#62#56#whiskermenu launcher:xfce4-terminal.desktop launcher:firefox-esr.desktop launcher:thunar.desktop separator:true clock" ;;
+    build_panels "p=10;x=0;y=0#62#56#whiskermenu launcher:xfce4-terminal.desktop launcher:firefox-esr.desktop launcher:pcmanfm.desktop separator:true clock" ;;
 esac
 
 # --- window decorations ----------------------------------------------------
