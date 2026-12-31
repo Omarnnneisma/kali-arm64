@@ -683,13 +683,19 @@ xfconf-query -c thunar -p /misc-single-click -n -t bool -s false >/dev/null 2>&1
 cat >> /etc/gtk-3.0/gtk.css <<'CSS'
 
 /* The root-account banner in Thunar: same colour as the window it sits in. */
+/* Thunar's banner is a GtkInfoBar at the top of its window. Name the window
+   class the way GTK names it, and fall back to any info bar in a Thunar
+   window, which is the same widget either way. */
+window.ThunarWindow infobar,
 window.thunar infobar,
+window.ThunarWindow infobar > revealer > box,
 window.thunar infobar > revealer > box {
   background-image: none;
   background-color: @theme_bg_color;
   border-color: @theme_bg_color;
   box-shadow: none;
 }
+window.ThunarWindow infobar label,
 window.thunar infobar label { color: @theme_bg_color; }
 CSS
 update-alternatives --set x-www-browser /usr/bin/firefox-esr >/dev/null 2>&1 || true

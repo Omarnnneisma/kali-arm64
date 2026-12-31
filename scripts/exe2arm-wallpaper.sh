@@ -18,6 +18,16 @@ if [ -z "$IMAGE" ]; then
   DIRECTION="$(cat "$THEME_DIR/current" 2>/dev/null || echo calm)"
   IMAGE="/usr/share/backgrounds/exe2arm-$DIRECTION.png"
 fi
+# A portrait picture cropped into a landscape screen shows a slice of the mark
+# and nothing else, so pick the drawing that matches the screen.
+if command -v xdpyinfo >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
+  DIMS="$(xdpyinfo 2>/dev/null | awk '/dimensions:/{print $2; exit}')"
+  W="${DIMS%x*}"; H="${DIMS#*x}"
+  if [ -n "$W" ] && [ -n "$H" ] && [ "$W" -gt "$H" ] 2>/dev/null; then
+    WIDE="${IMAGE%.png}-wide.png"
+    [ -f "$WIDE" ] && IMAGE="$WIDE"
+  fi
+fi
 [ -f "$IMAGE" ] || IMAGE=/usr/share/backgrounds/exe2arm-dark.png
 [ -f "$IMAGE" ] || exit 0
 
