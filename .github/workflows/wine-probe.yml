@@ -1,0 +1,85 @@
+name: wine-probe
+
+# Tests an already-built Wine archive without rebuilding it.
+#
+# The build takes twenty-five minutes; the question "does this archive work when
+# it is installed the way the phone installs it" takes two. Point this at the
+# run id whose artifact you want to check.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id whose wine-custom-arm64 artifact should be tested'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the archive from that run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name wine-custom-arm64 --dir out
+
+      - name: Install it the way the image does
+        run: |
+          set -euo pipefail
+          sudo rm -rf /opt/wine-custom
+          sudo mkdir -p /opt/wine-custom
+          sudo tar -C /opt/wine-custom -xJf out/wine-custom-arm64.tar.xz
+          sudo ln -sfn /opt/wine-custom/wine/lib/wine /usr/lib/wine
+          sudo ln -sfn /opt/wine-custom/wine/bin/wine /usr/bin/wine
+          sudo ln -sfn /opt/wine-custom/wine/bin/wineserver /usr/bin/wineserver
+          ls -l /usr/lib/wine /usr/bin/wine
+
+      - name: What is actually in the tree
+        run: |
+          set -euo pipefail
+          echo "--- unix side ---"
+          ls /opt/wine-custom/wine/lib/wine/aarch64-unix | head -40
+          echo "--- pe side counts ---"
+          for d in /opt/wine-custom/wine/lib/wine/*-windows; do
+            echo "$d: $(ls "$d" | wc -l) files"
+          done
+          echo "--- the dlls wineboot needs ---"
+          ls -l /opt/wine-custom/wine/lib/wine/x86_64-windows/ntdll.dll \
+                /opt/wine-custom/wine/lib/wine/x86_64-windows/kernel32.dll 2>&1 || true
+          echo "--- what the loader links against ---"
+          ldd /opt/wine-custom/wine/bin/wine 2>&1 | head -20 || true
+
+      - name: Run it, with the loader talking
+        run: |
+          set -euo pipefail
+          export WINEPREFIX="$HOME/probe-prefix"
+          export WINEDEBUG=+loaddll
+          echo "--- version ---"
+          /usr/bin/wine --version
+          echo "--- a console program ---"
+          timeout 240 /usr/bin/wine cmd /c "echo probe-ok" > /tmp/probe.log 2>&1 || echo "exit=$?"
+          grep -iE 'c0000|not found|failed|err:' /tmp/probe.log | head -30 || true
+          echo "--- last lines ---"
+          tail -15 /tmp/probe.log
+          grep -q probe-ok /tmp/probe.log && echo "PROBE OK" || echo "PROBE FAILED"
+
+      - name: A GUI program under a virtual display
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb >/dev/null
+          Xvfb :99 -screen 0 1280x720x24 >/dev/null 2>&1 &
+          sleep 2
+          export WINEPREFIX="$HOME/probe-prefix"
+          export WINEDEBUG=-all
+          DISPLAY=:99 timeout 120 /usr/bin/wine notepad /quit 2>&1 | tail -5 || true
+          echo "gui probe finished"

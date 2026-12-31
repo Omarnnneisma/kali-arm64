@@ -131,25 +131,32 @@ jobs:
         if: steps.check.outputs.needed == 'true'
         run: |
           set -euo pipefail
-          ROOT="$(pwd)/out/wine-smoke"
-          mkdir -p "$ROOT"
-          tar -C "$ROOT" -xJf "out/${WINE_ASSET}"
-          export WINEPREFIX="$ROOT/prefix"
+          # Install it the way the phone gets it: the tree at /opt/wine-custom
+          # with /usr/lib/wine and /usr/bin/wine pointing into it. Wine looks
+          # for its builtin dlls at the prefix it was configured with, so a test
+          # that unpacks it somewhere else proves nothing about the image.
+          sudo rm -rf /opt/wine-custom
+          sudo mkdir -p /opt/wine-custom
+          sudo tar -C /opt/wine-custom -xJf "out/${WINE_ASSET}"
+          sudo ln -sfn /opt/wine-custom/wine/lib/wine /usr/lib/wine
+          sudo ln -sfn /opt/wine-custom/wine/bin/wine /usr/bin/wine
+          sudo ln -sfn /opt/wine-custom/wine/bin/wineserver /usr/bin/wineserver
+
+          export WINEPREFIX="$HOME/wine-smoke-prefix"
           export WINEDEBUG=-all
-          . "$ROOT/wine-env.sh"
           echo "--- version ---"
-          "$ROOT/wine/bin/wine" --version
+          /usr/bin/wine --version
           echo "--- builtin Windows programs present ---"
-          # Where the builtins land depends on the build (WoW64 puts them under
-          # <arch>-windows/), so find them rather than assuming one layout.
-          find "$ROOT/wine/lib/wine" -name 'cmd.exe' -o -name 'wineboot.exe' | head -5
-          find "$ROOT/wine/lib/wine" -name 'cmd.exe' | grep -q . || {
-            echo "no cmd.exe in the build; the archive is incomplete" >&2
-            exit 1
-          }
-          echo "--- console program through Wine (this is the real test) ---"
-          timeout 180 "$ROOT/wine/bin/wine" cmd /c "echo exe2arm-smoke-ok" | tee /tmp/smoke.out
+          ls /usr/lib/wine/x86_64-windows/cmd.exe /usr/lib/wine/i386-windows/cmd.exe
+          echo "--- a console program, end to end (this is the real test) ---"
+          timeout 300 /usr/bin/wine cmd /c "echo exe2arm-smoke-ok" | tee /tmp/smoke.out
           grep -q exe2arm-smoke-ok /tmp/smoke.out
+          echo "--- a GUI program starts under a virtual display ---"
+          sudo apt-get install -y -qq xvfb >/dev/null
+          Xvfb :99 -screen 0 1280x720x24 >/dev/null 2>&1 &
+          sleep 2
+          DISPLAY=:99 timeout 120 /usr/bin/wine notepad /quit 2>&1 | tail -3 || true
+          echo "wine smoke test finished"
 
       - name: Publish the Wine archive to this release
         id: publish
