@@ -58,10 +58,51 @@ if [ -x /usr/local/bin/xfce-dpi-autoset ]; then
 fi
 
 # --- desktop ----------------------------------------------------------------
-if command -v core-supervisor >/dev/null 2>&1; then
-  log "starting the desktop under the supervisor"
-  exec core-supervisor --display "$DISPLAY" -- xfce4-session
-else
-  log "starting xfce4-session on $DISPLAY"
+# The pieces are started here, in order, instead of leaving it to
+# xfce4-session's session definition. A session that decides it is in failsafe
+# mode starts the window manager and nothing else, which looks exactly like a
+# broken desktop: a bare screen with no panel and no icons. Starting the four
+# components explicitly is deterministic, and each one is only started if it is
+# not already running.
+start_component() {
+  name="$1"; shift
+  if pgrep -x "$name" >/dev/null 2>&1; then
+    log "$name is already running"
+    return 0
+  fi
+  if ! command -v "$name" >/dev/null 2>&1; then
+    log "$name is not installed; skipping"
+    return 1
+  fi
+  log "starting $name"
+  "$@" >/dev/null 2>&1 &
+  return 0
+}
+
+start_component xfsettingsd xfsettingsd
+start_component xfwm4 xfwm4
+# Give the window manager a moment to take the selection before the panel asks
+# it for the work area; without it the panel can size itself to nothing.
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  pgrep -x xfwm4 >/dev/null 2>&1 && break
+  sleep 0.5
+done
+start_component xfce4-panel xfce4-panel
+start_component xfdesktop xfdesktop
+
+if ! pgrep -x xfwm4 >/dev/null 2>&1; then
+  log "no window manager; falling back to xfce4-session"
+  if command -v core-supervisor >/dev/null 2>&1; then
+    exec core-supervisor --display "$DISPLAY" -- xfce4-session
+  fi
   exec xfce4-session
 fi
+
+log "desktop is up on $DISPLAY"
+# Stay in the foreground for as long as the window manager lives, so whoever
+# started this script has something to wait on and to stop.
+while pgrep -x xfwm4 >/dev/null 2>&1; do
+  sleep 5
+done
+log "the window manager exited; stopping"
+

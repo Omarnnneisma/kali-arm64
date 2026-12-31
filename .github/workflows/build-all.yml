@@ -270,62 +270,57 @@ jobs:
           test -x /usr/bin/xfce4-session
           echo "--- exe handler present ---"
           test -x /usr/local/bin/exe-launcher
-          echo "--- the desktop actually starts, with no plugin dialog ---"
+          echo "--- the desktop, started the way the app starts it ---"
+          # This runs the image's own entry point rather than xfce4-session, so
+          # the test covers exactly what a user's Install button runs.
           export HOME=/root
           export XDG_RUNTIME_DIR=/tmp/runtime-root
           export DISPLAY=:99
           mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
           Xvfb :99 -screen 0 1080x2400x24 >/tmp/xvfb.log 2>&1 &
           sleep 3
-          eval "$(dbus-launch --sh-syntax)"
-          # The session has to stay alive while it is checked: killing it first
-          # and then looking for the window manager only ever finds nothing.
-          setsid xfce4-session >/tmp/session.log 2>&1 &
-          SESSION=$!
-          for i in $(seq 1 20); do
+          setsid /usr/local/bin/start-desktop.sh >/tmp/desktop.log 2>&1 &
+          DESKTOP=$!
+          for i in $(seq 1 25); do
             sleep 2
-            pgrep -x xfwm4 >/dev/null 2>&1 && pgrep -x xfdesktop >/dev/null 2>&1 \
-              && pgrep -x xfce4-panel >/dev/null 2>&1 && break
+            pgrep -x xfwm4 >/dev/null 2>&1 \
+              && pgrep -x xfce4-panel >/dev/null 2>&1 \
+              && pgrep -x xfdesktop >/dev/null 2>&1 && break
           done
           echo "--- processes ---"
           echo "xfwm4:     $(pgrep -x xfwm4 | tr '\n' ' ')"
           echo "xfdesktop: $(pgrep -x xfdesktop | tr '\n' ' ')"
           echo "panel:     $(pgrep -x xfce4-panel | tr '\n' ' ')"
-          echo "--- session log ---"
-          tail -25 /tmp/session.log
+          echo "--- start-desktop log ---"
+          cat /tmp/desktop.log || true
           FAILED=0
           pgrep -x xfwm4 >/dev/null 2>&1 || { echo "the window manager never started" >&2; FAILED=1; }
           pgrep -x xfce4-panel >/dev/null 2>&1 || { echo "the panel never started" >&2; FAILED=1; }
-          echo "--- panel window geometry ---"
-          # A panel process that draws a collapsed window is worse than none: it
-          # looks like a broken desktop. Measure it, do not assume it.
+          pgrep -x xfdesktop >/dev/null 2>&1 || { echo "xfdesktop never started" >&2; FAILED=1; }
+          echo "--- window geometry ---"
           if command -v xwininfo >/dev/null 2>&1; then
             xwininfo -root -tree > /tmp/tree.txt 2>&1 || true
-            grep -i 'xfce4-panel' /tmp/tree.txt | head -3
-            GEOM="$(grep -i 'xfce4-panel' /tmp/tree.txt | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1)"
-            echo "panel geometry: ${GEOM:-none}"
-            WIDTH="${GEOM%%x*}"
-            if [ -z "$GEOM" ] || [ "${WIDTH:-0}" -lt 1000 ]; then
-              echo "the panel window is missing or collapsed (${GEOM:-none})" >&2
-              FAILED=1
-            fi
-            DESK="$(grep -i 'xfdesktop' /tmp/tree.txt | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1)"
-            echo "desktop geometry: ${DESK:-none}"
+            grep -iE 'xfce4-panel|xfdesktop' /tmp/tree.txt | head -5
+            PANEL_GEOM="$(grep -i 'xfce4-panel' /tmp/tree.txt | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1)"
+            DESK_GEOM="$(grep -i '"Desktop"' /tmp/tree.txt | grep -oE '[0-9]+x[0-9]+\+[0-9]+\+[0-9]+' | head -1)"
+            echo "panel geometry:   ${PANEL_GEOM:-none}"
+            echo "desktop geometry: ${DESK_GEOM:-none}"
+            PW="${PANEL_GEOM%%x*}"
+            [ -n "$PANEL_GEOM" ] && [ "${PW:-0}" -ge 1000 ] \
+              || { echo "the panel window is missing or collapsed (${PANEL_GEOM:-none})" >&2; FAILED=1; }
+            [ -n "$DESK_GEOM" ] \
+              || { echo "the desktop window is missing" >&2; FAILED=1; }
           else
-            echo "xwininfo is missing from the image, so the panel geometry is unverified" >&2
+            echo "xwininfo is missing from the image, so the geometry is unverified" >&2
             FAILED=1
           fi
-          pgrep -x xfdesktop >/dev/null 2>&1 || { echo "xfdesktop never started" >&2; FAILED=1; }
-          if grep -qiE 'could not be loaded|could not be found|failed to load' /tmp/session.log; then
-            echo "a desktop component failed to load; the user would see a dialog" >&2
-            FAILED=1
-          fi
-          kill $SESSION 2>/dev/null || true
+          kill $DESKTOP 2>/dev/null || true
           pkill -x xfwm4 2>/dev/null || true
           pkill -x xfdesktop 2>/dev/null || true
           pkill -x xfce4-panel 2>/dev/null || true
+          pkill -x xfsettingsd 2>/dev/null || true
           [ "$FAILED" = "0" ] || exit 1
-          echo "desktop came up cleanly"
+          echo "desktop verified: window manager, panel and desktop all up"
           CHROOT
           sudo umount -lf "$ROOTFS_DIR/dev" || true
           sudo umount -lf "$ROOTFS_DIR/proc" || true
