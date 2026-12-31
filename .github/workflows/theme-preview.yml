@@ -94,13 +94,31 @@ jobs:
             pgrep -x "$p" >/dev/null && echo "$p up" || echo "$p MISSING"
           done
 
-          # A file window and a terminal with real output in it.
-          (thunar /root >/dev/null 2>&1 &)
-          sleep 4
-          (xfce4-terminal --geometry=78x18 --command \
-            "bash -lc 'uname -a; echo; hw-detect 2>/dev/null | head -12; echo; df -h / | tail -1'" \
-            >/dev/null 2>&1 &)
-          sleep 9
+          echo "--- what the session said ---"
+          tail -20 /tmp/desktop.log 2>/dev/null || true
+          echo "--- the backdrop properties ---"
+          xfconf-query -c xfce4-desktop -l 2>/dev/null | grep -i backdrop || echo "no backdrop properties"
+          echo "--- panel config in use ---"
+          ls /root/.config/xfce4/panel/ 2>/dev/null | tr '\n' ' '; echo
+          head -6 /root/.config/xfce4/panel/whiskermenu-1.rc 2>/dev/null || echo "no whiskermenu rc"
+          echo "--- can a terminal open a shell ---"
+          script -qc 'echo pty-ok' /dev/null 2>&1 | head -2 || echo "no script command"
+
+          # The wallpaper is set from a property xfdesktop watches; reload so a
+          # capture never shows the fallback colour.
+          /usr/local/bin/exe2arm-wallpaper 2>&1 | tail -1
+          (xfdesktop --reload >/dev/null 2>&1 &) || true
+          sleep 2
+
+          # A terminal with real output in it, then a file window beside it.
+          (xfce4-terminal --geometry=70x16 --title "exe2arm" --command \
+            "bash -lc 'uname -a; echo; hw-detect 2>/dev/null | head -10; echo; df -h / | tail -1'" \
+            >/tmp/term.log 2>&1 &)
+          sleep 6
+          (thunar /root >/tmp/thunar.log 2>&1 &)
+          sleep 6
+          echo "--- terminal log ---"
+          head -5 /tmp/term.log 2>/dev/null || true
 
           echo "--- windows ---"
           xwininfo -root -tree > /tmp/tree.txt 2>&1 || true
@@ -110,19 +128,23 @@ jobs:
           python3 - <<'PY'
           import re
           lines = open('/tmp/tree.txt', errors='replace').read().splitlines()
+          def height(line):
+              m = re.search(r'(\d+)x(\d+)\+', line)
+              return int(m.group(2)) if m else None
+          reported = False
           for i, line in enumerate(lines):
               if 'Thunar' in line and 'root -' in line:
-                  m = re.search(r'(\d+)x(\d+)\+', line)
-                  frame_h = int(m.group(2)) if m else None
-                  for follow in lines[i + 1:i + 4]:
-                      if 'has no name' in follow:
-                          m2 = re.search(r'(\d+)x(\d+)\+', follow)
-                          if m2 and frame_h:
-                              print(f"thunar frame {frame_h}px, client {m2.group(2)}px, "
-                                    f"titlebar {frame_h - int(m2.group(2))}px")
-                              break
+                  frame = height(line)
+                  # The frame is the window manager's, the client is Thunar's.
+                  for follow in lines[i + 1:i + 6]:
+                      h = height(follow)
+                      if h and h > 100:
+                          print(f"thunar frame {frame}px, client {h}px, "
+                                f"titlebar {frame - h}px")
+                          reported = True
+                          break
                   break
-          else:
+          if not reported:
               print("thunar window not found in the tree")
           PY
 
