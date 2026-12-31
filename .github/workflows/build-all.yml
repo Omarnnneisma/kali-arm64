@@ -374,6 +374,14 @@ jobs:
             || { echo "Vulkan has no usable device in the image" >&2; FAILED=1; }
           [ "$FAILED" = "0" ] || exit 1
           echo "graphics verified: the stack renders, and the image tells the truth about the GPU"
+          echo "--- can a terminal open a shell ---"
+          if timeout 30 xfce4-terminal --command "bash -lc 'echo pty-ok > /tmp/pty.txt'" >/dev/null 2>&1; then :; fi
+          sleep 2
+          if [ -f /tmp/pty.txt ] && grep -q pty-ok /tmp/pty.txt; then
+            echo "a terminal opened a shell and ran a command"
+          else
+            echo "a terminal could not run a shell (pty allocation)" >&2; FAILED=1
+          fi
           echo "--- the programs a person opens first ---"
           for b in firefox-esr libreoffice lowriter localc; do
             printf '%-14s %s\n' "$b" "$(command -v $b || echo MISSING)"

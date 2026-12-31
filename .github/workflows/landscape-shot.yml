@@ -49,6 +49,7 @@ jobs:
           sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
           sudo mount --bind /dev /mnt/rootfs/dev
           sudo mount --bind /proc /mnt/rootfs/proc
+          sudo mount --bind /dev/pts /mnt/rootfs/dev/pts 2>/dev/null || sudo mount -t devpts devpts /mnt/rootfs/dev/pts
           sudo apt-get update -qq
           sudo apt-get install -y -qq x11-apps imagemagick
 

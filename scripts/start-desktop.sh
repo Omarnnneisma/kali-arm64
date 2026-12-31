@@ -155,6 +155,12 @@ if ! pgrep -x xfwm4 >/dev/null 2>&1; then
   exec xfce4-session
 fi
 
+# xfdesktop names its backdrops after the monitors it finds, which is not the
+# name the config guessed, so put the picture on whatever it actually has.
+if [ -x /usr/local/bin/exe2arm-wallpaper ]; then
+  /usr/local/bin/exe2arm-wallpaper 2>&1 | while IFS= read -r line; do log "$line"; done
+fi
+
 log "desktop is up on $DISPLAY"
 # Stay in the foreground for as long as the window manager lives, so whoever
 # started this script has something to wait on and to stop.
