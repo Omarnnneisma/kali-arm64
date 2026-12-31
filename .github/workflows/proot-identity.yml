@@ -1,0 +1,128 @@
+name: proot-identity
+
+# Can the guest stop being root?
+#
+# Under proot every process is traced and the fake root comes from the
+# launcher, not from a setuid binary, so `su` may not be able to change uid at
+# all. This probe runs the real archive under proot on the same architecture as
+# the phone and asks each way of dropping privileges in turn, with its exit
+# code and its own words, before any of it is built into the image.
+#
+# Nothing here changes the image. It only answers whether the change is
+# possible, and where it breaks if it is not.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id whose kali-custom-rootfs artifact should be probed'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Download the rootfs artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          gh run download "${{ inputs.run_id }}" --repo "${{ github.repository }}" \
+            --name kali-custom-rootfs --dir out
+          ls -lh out
+
+      - name: Unpack it and install proot
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /mnt/rootfs
+          sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq proot x11-apps imagemagick
+          proot --version | head -3
+
+      - name: Who we are inside proot, and every way of stopping being root
+        run: |
+          set -euo pipefail
+          R=/mnt/rootfs
+          P() { sudo proot -r "$R" -b /dev -b /proc -b /sys -b /run -w /root /bin/bash -lc "$1"; }
+
+          echo "=== identity under proot ==="
+          P 'id; grep -E "^TracerPid" /proc/self/status; echo "euid=$EUID"' || true
+
+          echo
+          echo "=== create the user ==="
+          P '
+            set -x
+            useradd -m -s /bin/bash exe2arm 2>&1 || true
+            id exe2arm 2>&1
+            printf "exe2arm ALL=(ALL) NOPASSWD:ALL\n" > /etc/sudoers.d/exe2arm
+            chmod 0440 /etc/sudoers.d/exe2arm
+            ls -l /etc/sudoers.d/ 2>&1
+            ls -ld /home/exe2arm 2>&1
+          ' || true
+
+          echo
+          echo "=== way 1: su - exe2arm ==="
+          P 'su - exe2arm -c "id" 2>&1; echo "su exit: $?"' || true
+          echo "=== way 2: runuser -u exe2arm ==="
+          P 'runuser -u exe2arm -- id 2>&1; echo "runuser exit: $?"' || true
+          echo "=== way 3: setpriv --reuid=1000 ==="
+          P 'setpriv --reuid=1000 --regid=1000 --clear-groups id 2>&1; echo "setpriv exit: $?"' || true
+          echo "=== way 4: sudo -u exe2arm ==="
+          P 'sudo -u exe2arm id 2>&1; echo "sudo exit: $?"' || true
+
+      - name: Start the desktop as that user and capture what comes up
+        run: |
+          set -euo pipefail
+          R=/mnt/rootfs
+          Xvfb :95 -screen 0 824x1830x24 -listen tcp -ac >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          export DISPLAY=127.0.0.1:95
+          xdpyinfo 2>/dev/null | grep dimensions || echo "no xdpyinfo"
+
+          # The user's own config, so the session is not a bare skeleton.
+          sudo mkdir -p "$R/home/exe2arm"
+          sudo cp -a "$R/root/.config" "$R/home/exe2arm/" 2>/dev/null || true
+          sudo chown -R 1000:1000 "$R/home/exe2arm" || true
+
+          echo "=== session as uid 1000 via setpriv ==="
+          sudo proot -r "$R" -b /dev -b /proc -b /sys -b /run -w /home/exe2arm /bin/bash -lc '
+            export DISPLAY=127.0.0.1:95
+            export HOME=/home/exe2arm
+            export XDG_RUNTIME_DIR=/tmp/runtime-exe2arm
+            mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+            setpriv --reuid=1000 --regid=1000 --clear-groups \
+              /bin/bash -lc "id; exec /usr/local/bin/start-desktop.sh" \
+              >/tmp/desk-setpriv.log 2>&1 &
+            sleep 25
+            echo "--- the session said ---"
+            tail -25 /tmp/desk-setpriv.log 2>&1 || echo "no log"
+          ' || true
+
+          sleep 3
+          echo "--- windows on screen (captured from the runner, outside the guest) ---"
+          xwininfo -root -tree 2>/dev/null | head -15 || echo "no xwininfo"
+          xwd -root -silent > /tmp/shot.xwd 2>/dev/null || true
+          if [ -s /tmp/shot.xwd ]; then
+            convert /tmp/shot.xwd /tmp/desktop-as-user.png
+            identify /tmp/desktop-as-user.png
+          else
+            echo "no capture: xwd produced nothing"
+          fi
+
+      - name: Upload the probe output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proot-identity
+          path: |
+            /tmp/desktop-as-user.png
+            /tmp/desk-setpriv.log
+            /tmp/xvfb.log
+          if-no-files-found: warn
