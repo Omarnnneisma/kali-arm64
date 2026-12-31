@@ -57,6 +57,14 @@ if [ -x /usr/local/bin/xfce-dpi-autoset ]; then
   /usr/local/bin/xfce-dpi-autoset || true
 fi
 
+# --- graphics ---------------------------------------------------------------
+# Record which GPU this device actually has before anything tries to draw.
+# gpu-setup never blocks the desktop: it reports, and says software when there
+# is no usable GPU.
+if command -v gpu-setup >/dev/null 2>&1; then
+  gpu-setup 2>&1 | while IFS= read -r line; do log "$line"; done
+fi
+
 # --- desktop ----------------------------------------------------------------
 # The pieces are started here, in order, instead of leaving it to
 # xfce4-session's session definition. A session that decides it is in failsafe

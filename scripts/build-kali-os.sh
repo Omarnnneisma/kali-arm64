@@ -653,6 +653,27 @@ if [ -n "$RUST_DIR" ]; then
 fi
 
 install -m 0755 "$(dirname "$(readlink -f "$0")")/start-desktop.sh" "$ROOTFS/usr/local/bin/start-desktop.sh"
+install -m 0755 "$(dirname "$(readlink -f "$0")")/gpu-setup.sh" "$ROOTFS/usr/local/bin/gpu-setup"
+
+# --- the graphics stack has to be able to reach a phone's GPU --------------
+# A phone exposes its GPU as kgsl (Qualcomm Adreno), mali (ARM) or a plain DRM
+# node. Mesa only drives those if the matching back ends and Vulkan drivers are
+# actually in the image, so check for them by name instead of trusting the
+# package list.
+log "checking the GPU back ends"
+DRI_DIR="$(ls -d "$ROOTFS"/usr/lib/*/dri 2>/dev/null | head -1)"
+[ -n "$DRI_DIR" ] || die "there is no Mesa DRI directory in the image"
+for drv in kgsl_dri.so msm_dri.so panfrost_dri.so panthor_dri.so swrast_dri.so; do
+  [ -f "$DRI_DIR/$drv" ] || die "Mesa is missing $drv, so a phone GPU could not be driven"
+done
+ICD_DIR="$(ls -d "$ROOTFS"/usr/share/vulkan/icd.d 2>/dev/null | head -1)"
+[ -n "$ICD_DIR" ] || die "there are no Vulkan drivers in the image"
+for icd in freedreno panfrost lvp; do
+  ls "$ICD_DIR/$icd"_icd*.json >/dev/null 2>&1 \
+    || die "Vulkan is missing the $icd driver"
+done
+[ -x "$ROOTFS/usr/bin/vulkaninfo" ] || die "vulkaninfo is not in the image, so Vulkan cannot be checked on the phone"
+[ -x "$ROOTFS/usr/bin/glxinfo" ] || die "glxinfo is not in the image, so OpenGL cannot be checked on the phone"
 
 # --- finish ----------------------------------------------------------------
 log "cleaning up inside the rootfs"

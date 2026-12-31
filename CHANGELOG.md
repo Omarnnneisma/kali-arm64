@@ -3,6 +3,37 @@
 What changed in the image and how it was proven. Each entry is one improvement
 cycle: one real weakness, fixed and checked, not just present.
 
+## Cycle 3 — the image knows which GPU it has, and says so
+
+**Weakness.** The image carried Mesa and Vulkan but nothing connected them to a
+phone's GPU, and nothing checked whether either worked. A user could not tell a
+working GPU from a fallback to software rendering, and the build would have
+shipped an image missing a back end just as happily as one with it.
+
+**What changed.**
+- `/usr/local/bin/gpu-setup` looks for `/dev/kgsl-3d0` (Qualcomm Adreno),
+  `/dev/mali0` (ARM Mali) and the DRM nodes, reads the kernel driver behind
+  them, measures the live OpenGL renderer and Vulkan device, and prints one
+  verdict: `hardware`, `unproven`, or `software`. It records the same facts in
+  `/etc/exe2arm/gpu.json`. `--strict` exits non-zero unless a GPU really
+  rendered, so nothing can claim a GPU it does not have.
+- `start-desktop.sh` runs it before anything draws, so the session log says
+  which GPU the session is using.
+- The build now fails if the back ends a phone needs are absent by name:
+  `kgsl_dri.so`, `msm_dri.so`, `panfrost_dri.so`, `panthor_dri.so`,
+  `swrast_dri.so`, the freedreno, panfrost and lvp Vulkan drivers, `vulkaninfo`
+  and `glxinfo`.
+
+**Proof.** The CI session test runs `gpu-setup`, prints the OpenGL renderer and
+the Vulkan device, and requires that the image reports software in a machine
+that has no GPU: a run where `gpu-setup --strict` succeeds there fails the
+build, because that would mean it was lying to the phone. It also requires
+Vulkan to expose a usable device and `gpu.json` to record the software verdict.
+
+**What this does not prove.** There is no phone GPU in CI, so the hardware path
+is untested end to end. What is proven is that the drivers are present, that
+OpenGL and Vulkan actually render, and that the image reports honestly.
+
 ## Cycle 2 — the desktop starts its own components
 
 **Weakness.** The desktop came up with a window manager and nothing else. Inside
