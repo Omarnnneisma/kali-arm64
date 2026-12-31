@@ -357,6 +357,12 @@ WINEPREFIX=/opt/wine-custom/prefix WINEDLLOVERRIDES="mscoree,mshtml=" \
   /opt/wine-custom/wine/bin/wineboot -u >/dev/null 2>&1 || \
   echo "warning: wineboot did not complete at build time; it will run on first use" >&2
 chmod -R a+rX /opt/wine-custom/prefix 2>/dev/null || true
+# Wine's loader and builtin dlls are looked up at the prefix it was configured
+# with (/usr), so point those paths at the tree we actually shipped.
+mkdir -p /usr/lib
+[ -e /usr/lib/wine ] || ln -sfn /opt/wine-custom/wine/lib/wine /usr/lib/wine
+[ -e /usr/bin/wine ] || ln -sfn /opt/wine-custom/wine/bin/wine /usr/bin/wine
+[ -e /usr/bin/wineserver ] || ln -sfn /opt/wine-custom/wine/bin/wineserver /usr/bin/wineserver
 CHROOT
 
 # --- binfmt_misc and the .exe association ---------------------------------

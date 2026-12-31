@@ -116,6 +116,17 @@ jobs:
             bash scripts/build-wine.sh --jobs 4 --cache-dir cache --out-dir out
           fi
 
+      - name: Upload the Wine archive as a workflow artifact
+        if: steps.check.outputs.needed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wine-custom-arm64
+          path: |
+            out/${{ env.WINE_ASSET }}
+            out/${{ env.WINE_ASSET }}.sha256
+          retention-days: 30
+          if-no-files-found: error
+
       - name: Smoke test the Wine build
         if: steps.check.outputs.needed == 'true'
         run: |
@@ -155,17 +166,6 @@ jobs:
           gh release upload "$TAG" --repo "${{ env.ARTIFACTS_REPO }}" --clobber \
             "out/${WINE_ASSET}" "out/${WINE_ASSET}.sha256"
           echo "url=$(gh release view "$TAG" --repo "${{ env.ARTIFACTS_REPO }}" --json url --jq .url)" >> "$GITHUB_OUTPUT"
-
-      - name: Upload the Wine archive as a workflow artifact
-        if: steps.check.outputs.needed == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: wine-custom-arm64
-          path: |
-            out/${{ env.WINE_ASSET }}
-            out/${{ env.WINE_ASSET }}.sha256
-          retention-days: 30
-          if-no-files-found: error
 
   # ---------------------------------------------------------------------------
   # 2. Rootfs. Needs the Wine archive, either from this run or from a release.

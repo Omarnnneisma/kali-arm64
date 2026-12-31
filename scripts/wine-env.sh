@@ -44,6 +44,15 @@ if [ -z "${BOX64_DYNAREC:-}" ]; then
   export BOX64_DYNAREC_X87DOUBLE="${BOX64_DYNAREC_X87DOUBLE:-1}"
 fi
 
+# --- Where this copy actually is -------------------------------------------
+# Wine remembers the prefix it was built with (/usr), so a tree that has been
+# unpacked anywhere else has to be told where its loader and its builtin dlls
+# live, or every Windows program dies with c0000135.
+if [ -d "$_wine_root/wine/lib/wine" ]; then
+  export WINELOADER="$_wine_root/wine/bin/wine"
+  export WINEDLLPATH="$_wine_root/wine/lib/wine"
+fi
+
 # --- Paths ------------------------------------------------------------------
 case ":$PATH:" in
   *":$_wine_root/bin:"*) ;;
