@@ -483,6 +483,8 @@ jobs:
           pkill -f soffice 2>/dev/null || true
           echo "--- how the sound server was started ---"
           head -6 /tmp/pulse-start.log 2>/dev/null || echo "no pulse start log"
+          echo "PULSE_SERVER=${PULSE_SERVER:-unset}"
+          ls -l /run/exe2arm/pulse 2>/dev/null || echo "no runtime pulse dir"
           ls -l /run/pulse 2>/dev/null || echo "no /run/pulse"
           echo "--- audio: what the image says about sound ---"
           cat /etc/exe2arm/audio.json 2>/dev/null || echo "audio.json was not written"

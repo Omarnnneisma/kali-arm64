@@ -47,43 +47,41 @@ fi
 
 # --- audio ------------------------------------------------------------------
 if command -v pulseaudio >/dev/null 2>&1 && ! pgrep -x pulseaudio >/dev/null 2>&1; then
-  # The desktop runs as root, and a per-user PulseAudio refuses to start as
-  # root, so run the system instance and point every program at its socket.
+  # A user-mode daemon is the one that works here: PulseAudio 17 only warns
+  # about running as root, and its socket module binds inside the runtime
+  # directory. System mode looked tidier but its socket module refuses to
+  # initialise in this image, which is what left every program with a
+  # connection refused.
   log "starting PulseAudio"
-  mkdir -p /run/pulse 2>/dev/null || true
-  chown pulse:pulse /run/pulse 2>/dev/null || true
-  chmod 755 /run/pulse 2>/dev/null || true
-  # Keep the daemon's own words in a file: a start that fails silently is what
-  # made this look like a working sound server that nothing could connect to.
-  # Run it in the background instead of asking it to daemonize: the foreground
-  # path is the one that works in this image, and the socket appearing is a
-  # better signal than an exit code.
-  pulseaudio --system --disallow-exit --log-target=stderr \
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/exe2arm}"
+  mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null || true
+  chmod 700 "$XDG_RUNTIME_DIR" 2>/dev/null || true
+  pulseaudio --log-target=stderr --exit-idle-time=-1 --disallow-exit \
     >/tmp/pulse-start.log 2>&1 &
   PULSE_PID=$!
-  sleep 2
-  if kill -0 "$PULSE_PID" 2>/dev/null; then
-    export PULSE_SERVER="unix:/run/pulse/native"
-    log "PulseAudio system instance is up"
-  else
-    log "system-mode PulseAudio failed: $(tail -3 /tmp/pulse-start.log 2>/dev/null | tr '\n' ' ')"
-    pulseaudio --log-target=stderr >/tmp/pulse-user.log 2>&1 &
-    PULSE_USER_PID=$!
-    sleep 2
-    if kill -0 "$PULSE_USER_PID" 2>/dev/null; then
-      export PULSE_SERVER="unix:${XDG_RUNTIME_DIR:-/run/user/0}/pulse/native"
-      log "a user-mode PulseAudio started instead"
-    else
-      log "user-mode PulseAudio also failed: $(tail -3 /tmp/pulse-user.log 2>/dev/null | tr '\n' ' ')"
-    fi
-  fi
-  # Wait for the socket, or the first program that asks for sound races it.
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    [ -S /run/pulse/native ] && break
+    [ -S "$XDG_RUNTIME_DIR/pulse/native" ] && break
     sleep 0.5
   done
+  if kill -0 "$PULSE_PID" 2>/dev/null && [ -S "$XDG_RUNTIME_DIR/pulse/native" ]; then
+    export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+    log "PulseAudio is up on $PULSE_SERVER"
+  else
+    log "PulseAudio did not come up: $(tail -3 /tmp/pulse-start.log 2>/dev/null | tr '\n' ' ')"
+    # System mode is the fallback rather than the first choice.
+    mkdir -p /run/pulse 2>/dev/null || true
+    chown pulse:pulse /run/pulse 2>/dev/null || true
+    pulseaudio --system --disallow-exit --log-target=stderr >/tmp/pulse-system.log 2>&1 &
+    sleep 2
+    if [ -S /run/pulse/native ]; then
+      export PULSE_SERVER="unix:/run/pulse/native"
+      log "a system-mode PulseAudio is up instead"
+    else
+      log "no sound server started: $(tail -3 /tmp/pulse-system.log 2>/dev/null | tr '\n' ' ')"
+    fi
+  fi
 fi
-export PULSE_SERVER="${PULSE_SERVER:-unix:/run/pulse/native}"
+export PULSE_SERVER="${PULSE_SERVER:-unix:${XDG_RUNTIME_DIR:-/run/exe2arm}/pulse/native}"
 
 # --- display scaling --------------------------------------------------------
 if [ -x /usr/local/bin/xfce-dpi-autoset ]; then
