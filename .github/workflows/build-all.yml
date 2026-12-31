@@ -323,7 +323,13 @@ jobs:
           FAILED=0
           pgrep -x xfwm4 >/dev/null 2>&1 || { echo "the window manager never started" >&2; FAILED=1; }
           pgrep -x xfce4-panel >/dev/null 2>&1 || { echo "the panel never started" >&2; FAILED=1; }
-          pgrep -x xfdesktop >/dev/null 2>&1 || { echo "xfdesktop never started" >&2; FAILED=1; }
+          # xfdesktop is not started on purpose: it covers the root window with
+          # an empty picture. The desktop counts as up when something painted
+          # the wallpaper on the root window instead.
+          if ! pgrep -x xfdesktop >/dev/null 2>&1; then
+            grep -q 'painted by feh' /tmp/desktop.log 2>/dev/null \
+              || { echo "no desktop window and nothing painted the wallpaper" >&2; FAILED=1; }
+          fi
           echo "--- window geometry ---"
           if command -v xwininfo >/dev/null 2>&1; then
             # Give the desktop a moment to put its window up; it reloads the
