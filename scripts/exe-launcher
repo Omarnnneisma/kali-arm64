@@ -10,7 +10,30 @@
 set -e
 
 WINE_ROOT="${WINE_ROOT:-/opt/wine-custom}"
-LOG="${EXE_LAUNCHER_LOG:-/var/log/exe-launcher.log}"
+
+# Where the launcher's own diagnostics go.
+#
+# This used to be /var/log, which only root can write: on the phone the session
+# runs as a normal user, so every line this script wrote was lost and a launcher
+# whose log exists only for root is one that cannot be debugged from the device.
+# The default is now the first of these the session can actually write, and the
+# last resort is a file named after the uid, so it is never silently nowhere.
+log_path() {
+  for p in "${EXE_LAUNCHER_LOG:-}" \
+           "${XDG_RUNTIME_DIR:-}/exe-launcher.log" \
+           "${HOME:-/tmp}/.cache/exe-launcher.log" \
+           "/tmp/exe-launcher-$(id -u 2>/dev/null || echo unknown).log"; do
+    [ -n "$p" ] || continue
+    d=$(dirname "$p")
+    [ -d "$d" ] || mkdir -p "$d" 2>/dev/null || continue
+    if (: >> "$p") 2>/dev/null; then
+      printf '%s\n' "$p"
+      return 0
+    fi
+  done
+  return 1
+}
+LOG=$(log_path) || LOG=/dev/null
 
 if [ ! -x "$WINE_ROOT/wine/bin/wine" ]; then
   echo "exe-launcher: Wine is not installed at $WINE_ROOT" >&2
@@ -22,6 +45,12 @@ fi
 exe="$1"
 [ -n "$exe" ] || { echo "usage: exe-launcher <file.exe> [args...]" >&2; exit 2; }
 shift || true
+
+# One line per launch, so the log answers "did it even try" without a rerun.
+{
+  printf '%s exe-launcher: %s (prefix %s, uid %s)\n' \
+    "$(date -Is 2>/dev/null || date)" "$exe" "$WINEPREFIX" "$(id -u 2>/dev/null || echo unknown)"
+} >> "$LOG" 2>/dev/null || true
 
 # Windows programs are happiest with their own directory as the working
 # directory and a Windows-style path.

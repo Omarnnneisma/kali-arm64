@@ -65,6 +65,14 @@ jobs:
           export DISPLAY=127.0.0.1:95
           xdpyinfo | grep -E 'dimensions|depth of root' || true
 
+          # Say who the session is, in the log, every time. This harness runs the
+          # guest under chroot as root, which is not how the app runs it: the app
+          # runs a normal user under proot. A frame from here is therefore a root
+          # desktop and must never be described as the one on the phone.
+          echo "--- who this capture session is (harness, not the phone) ---"
+          sudo chroot /mnt/rootfs /bin/bash -lc 'id; echo "HOME=$HOME USER=${USER:-unset}"' || true
+          echo "--- the app runs a normal user under proot; this harness runs root under chroot ---"
+
           sudo chroot /mnt/rootfs /bin/bash -lc "
             export DISPLAY=127.0.0.1:95
             export HOME=/root
