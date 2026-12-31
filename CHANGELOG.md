@@ -3,6 +3,34 @@
 What changed in the image and how it was proven. Each entry is one improvement
 cycle: one real weakness, fixed and checked, not just present.
 
+## Cycle 6 — what the guest costs to start, measured natively
+
+**Weakness.** Nobody knew how long Firefox or LibreOffice take to open on the
+image, and the only guest tests that existed ran in a place that could not
+answer it. A browser that takes a minute to draw is a different product from one
+that takes five seconds, whatever the feature list says.
+
+**What changed.**
+- The guest tests run on an arm64 runner, so the image runs natively, exactly as
+  it does on the phone. The smoke test now prints `uname -m` and whether any
+  qemu binary is in the image, so a run cannot quietly be an emulated one.
+- It measures cold start to the first window for Firefox and for LibreOffice,
+  with the browser cache cleared first, and prints the milliseconds.
+- Firefox's profile is seeded at build time with the first-run decisions already
+  made (default-browser prompt off, welcome page off, telemetry off), so the
+  first start does not stop to ask.
+- `start-desktop.sh` detects proot by a non-zero `TracerPid` and only then
+  disables Firefox's sandbox, because a traced process cannot use it. The
+  session log says when that happened.
+
+**Proof.** The numbers are printed in the CI session log next to the window they
+were measured against: a run where no window appears still fails, and now the
+time it took is in the record.
+
+**What this does not prove.** The runner is a server CPU, not a phone, so the
+number is a floor, not the figure he will feel. Only a run on the phone can
+answer that, and the image now prints its own timings so the app can report it.
+
 ## Cycle 5 — sound that answers even when there is no speaker
 
 **Weakness.** The desktop ran as root, and a per-user PulseAudio refuses to

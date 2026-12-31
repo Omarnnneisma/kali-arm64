@@ -644,6 +644,31 @@ cat > /usr/share/kali-themes/default-browser <<'BROWSER'
 exec x-www-browser "$@"
 BROWSER
 chmod 0755 /usr/share/kali-themes/default-browser
+# Firefox's first run builds a profile and can stop on a "set as default
+# browser" prompt, which on a phone under emulation is a stall the user sees as
+# a hang. Seed the profile with those decisions already made.
+mkdir -p /root/.mozilla/firefox/exe2arm.default
+cat > /root/.mozilla/firefox/profiles.ini <<'PROFILES'
+[Profile0]
+Name=exe2arm
+IsRelative=0
+Path=/root/.mozilla/firefox/exe2arm.default
+Default=1
+
+[General]
+StartWithLastProfile=1
+Version=2
+PROFILES
+cat > /root/.mozilla/firefox/exe2arm.default/user.js <<'USERJS'
+// Decided at build time so the first start does not stop to ask.
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("toolkit.telemetry.enabled", false);
+user_pref("app.update.enabled", false);
+user_pref("browser.startup.page", 0);
+USERJS
 # Build the font, icon and linker caches now rather than on the phone's first
 # start: that is most of the difference between a slow and a quick session.
 fc-cache -f >/dev/null 2>&1 || true

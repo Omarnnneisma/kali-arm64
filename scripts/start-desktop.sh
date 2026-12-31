@@ -68,6 +68,20 @@ if [ -x /usr/local/bin/xfce-dpi-autoset ]; then
   /usr/local/bin/xfce-dpi-autoset || true
 fi
 
+# --- proot ------------------------------------------------------------------
+# Under proot every process is traced, and user namespaces are usually blocked,
+# so Firefox's sandbox cannot work and it exits before drawing a window. Turn
+# the sandbox off only in that case, and say so, rather than weakening it
+# everywhere.
+if [ -r /proc/self/status ]; then
+  tracer_pid=$(awk '/^TracerPid:/{print $2}' /proc/self/status 2>/dev/null)
+  if [ -n "${tracer_pid:-}" ] && [ "$tracer_pid" != "0" ]; then
+    export MOZ_DISABLE_CONTENT_SANDBOX=1
+    export MOZ_DISABLE_GMP_SANDBOX=1
+    log "running under ptrace (proot): Firefox's sandbox is disabled so it can start"
+  fi
+fi
+
 # --- graphics ---------------------------------------------------------------
 # Record which GPU this device actually has before anything tries to draw.
 # gpu-setup never blocks the desktop: it reports, and says software when there

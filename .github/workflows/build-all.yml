@@ -453,6 +453,34 @@ jobs:
           echo "menu entries pointing at nothing: $DANGLING"
           [ "$FAILED" = "0" ] || exit 1
           echo "apps verified: the browser and the office suite run, and their menu entries resolve"
+          echo "--- is this guest running natively ---"
+          echo "kernel: $(uname -m)"
+          echo "qemu in the image: $(command -v qemu-aarch64-static || echo none)"
+          echo "--- native cold start, first window ---"
+          rm -rf /root/.cache/mozilla 2>/dev/null || true
+          pkill -f '/usr/lib/firefox-esr/firefox' 2>/dev/null || true
+          sleep 1
+          FF_START=$(date +%s%3N)
+          /usr/share/kali-themes/default-browser about:blank >/tmp/ff.cold 2>&1 &
+          FF_WINDOW=no
+          for i in $(seq 1 120); do
+            sleep 0.5
+            if xwininfo -root -tree 2>/dev/null | grep -qi 'firefox'; then FF_WINDOW=yes; break; fi
+          done
+          FF_END=$(date +%s%3N)
+          echo "firefox first window: $((FF_END-FF_START)) ms (window seen: $FF_WINDOW)"
+          pkill -f '/usr/lib/firefox-esr/firefox' 2>/dev/null || true
+          sleep 1
+          LO_START=$(date +%s%3N)
+          libreoffice --writer --norestore /tmp/office.txt >/tmp/lo.cold 2>&1 &
+          LO_WINDOW=no
+          for i in $(seq 1 180); do
+            sleep 0.5
+            if xwininfo -root -tree 2>/dev/null | grep -qi 'libreoffice'; then LO_WINDOW=yes; break; fi
+          done
+          LO_END=$(date +%s%3N)
+          echo "libreoffice first window: $((LO_END-LO_START)) ms (window seen: $LO_WINDOW)"
+          pkill -f soffice 2>/dev/null || true
           echo "--- audio: what the image says about sound ---"
           cat /etc/exe2arm/audio.json 2>/dev/null || echo "audio.json was not written"
           audio-setup || true
