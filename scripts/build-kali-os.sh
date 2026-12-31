@@ -334,6 +334,8 @@ EOF
 # This panel names only plugins the image is guaranteed to carry, and the build
 # fails if any of them is missing rather than shipping the dialog.
 install -d "$ROOTFS/etc/xdg/xfce4/panel" "$ROOTFS/etc/xdg/xfce4/terminal"
+CONF="$ROOTFS/etc/xdg/xfce4/xfconf/xfce-perchannel-xml"
+install -d "$CONF"
 cat > "$CONF/xfce4-panel.xml" <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfce4-panel" version="1.0">
