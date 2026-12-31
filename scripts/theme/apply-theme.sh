@@ -22,8 +22,18 @@ case "$DIRECTION" in
   *) echo "unknown direction: $DIRECTION" >&2; exit 2 ;;
 esac
 
-# shellcheck disable=SC1091
-. "$HERE/palette.env"
+# The script is installed in two places: the repository, and /usr/local/bin on
+# the device, where palette.env and the wallpaper drawer live in the share
+# directory. Look next to the script first, then where the image keeps them.
+PALETTE="$HERE/palette.env"
+[ -f "$PALETTE" ] || PALETTE=/usr/local/share/exe2arm/theme/palette.env
+DRAWER="$HERE/make-wallpaper.py"
+[ -f "$DRAWER" ] || DRAWER=/usr/local/share/exe2arm/theme/make-wallpaper.py
+[ -f "$PALETTE" ] || { echo "cannot find palette.env" >&2; exit 1; }
+[ -f "$DRAWER" ] || { echo "cannot find make-wallpaper.py" >&2; exit 1; }
+
+# shellcheck disable=SC1090
+. "$PALETTE"
 
 case "$DIRECTION" in
   calm)
@@ -59,10 +69,10 @@ rgba() { # hex -> three xfconf doubles
 # --- the backdrop ----------------------------------------------------------
 # 1080x2400 for the phone, and the same drawing again at 1280x720 so the guest
 # still looks deliberate when it is opened in a smaller window.
-python3 "$HERE/make-wallpaper.py" --mode "$DIRECTION" \
+python3 "$DRAWER" --mode "$DIRECTION" \
   --width 1080 --height 2400 --out "$WALLPAPER" \
   --accent "$ACCENT" --accent-deep "$ACCENT_DEEP" --bg "$BG" --bg2 "$SURFACE2"
-python3 "$HERE/make-wallpaper.py" --mode "$DIRECTION" \
+python3 "$DRAWER" --mode "$DIRECTION" \
   --width 1280 --height 720 --out "$BG_DIR/exe2arm-$DIRECTION-wide.png" \
   --accent "$ACCENT" --accent-deep "$ACCENT_DEEP" --bg "$BG" --bg2 "$SURFACE2"
 

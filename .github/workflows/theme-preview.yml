@@ -53,7 +53,7 @@ jobs:
           sudo mount --bind /dev/pts /mnt/rootfs/dev/pts 2>/dev/null \
             || sudo mount -t devpts devpts /mnt/rootfs/dev/pts
           sudo apt-get update -qq
-          sudo apt-get install -y -qq imagemagick x11-apps xvfb
+          sudo apt-get install -y -qq imagemagick x11-apps
 
       - name: Write the render script
         run: |
@@ -204,6 +204,7 @@ jobs:
           for DIRECTION in ${{ inputs.directions }}; do
             PORT=$((PORT + 1))
             echo "=== $DIRECTION on :$PORT ==="
+            echo "Xvfb: $(command -v Xvfb || echo MISSING)"
             Xvfb ":$PORT" -screen 0 "${{ inputs.width }}x${{ inputs.height }}x24" \
               -listen tcp -ac >/tmp/xvfb-$DIRECTION.log 2>&1 &
             XVFB_PID=$!

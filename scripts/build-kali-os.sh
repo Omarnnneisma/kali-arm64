@@ -525,6 +525,11 @@ if [ -d "$THEME_DIR" ]; then
   EXE2ARM_THEME="${EXE2ARM_THEME:-calm}"
   bash "$THEME_DIR/apply-theme.sh" "$EXE2ARM_THEME" "$ROOTFS" \
     || die "the $EXE2ARM_THEME theme did not apply"
+  # The installed copy is a different file from the one in the repository: it
+  # finds palette.env in the share directory. Run it, so a path bug is caught
+  # here instead of on the phone.
+  chroot "$ROOTFS" /usr/local/bin/exe2arm-theme "$EXE2ARM_THEME" >/dev/null \
+    || die "the installed theme switcher does not work"
   # An unparseable panel file is invisible: the panel starts with nothing on it
   # and the desktop looks bare. Parse every config the theme wrote, and insist
   # the panel actually has a panel with plugins in it.
