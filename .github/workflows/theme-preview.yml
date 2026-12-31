@@ -2,8 +2,8 @@ name: theme-preview
 
 # Renders a look from a real boot of the guest and captures it, so a theme is
 # judged by pixels instead of by description. Takes an already-built rootfs
-# archive, applies one direction, opens a window and a terminal with something
-# in it, and captures the screen at the size the phone uses and at 1280x720.
+# archive, applies one direction, opens a file window and a terminal with real
+# output in it, and captures the screen at the size asked for.
 
 on:
   workflow_dispatch:
@@ -50,56 +50,106 @@ jobs:
           sudo tar -C /mnt/rootfs -xJf out/kali-custom-rootfs.tar.xz
           sudo mount --bind /dev /mnt/rootfs/dev
           sudo mount --bind /proc /mnt/rootfs/proc
-          # A terminal needs a pty; without /dev/pts it opens and then cannot
-          # start a shell, which is a capture artifact and not an image defect.
-          sudo mount --bind /dev/pts /mnt/rootfs/dev/pts 2>/dev/null || sudo mount -t devpts devpts /mnt/rootfs/dev/pts
+          sudo mount --bind /dev/pts /mnt/rootfs/dev/pts 2>/dev/null \
+            || sudo mount -t devpts devpts /mnt/rootfs/dev/pts
           sudo apt-get update -qq
-          sudo apt-get install -y -qq imagemagick || sudo apt-get install -y -qq graphicsmagick
+          sudo apt-get install -y -qq imagemagick
+
+      - name: Write the render script
+        run: |
+          set -euo pipefail
+          sudo tee /mnt/rootfs/tmp/render.sh >/dev/null <<'RENDER'
+          #!/bin/bash
+          # Renders one direction inside the guest and captures the screen.
+          set -u
+          DIRECTION="$1"
+          WIDTH="$2"
+          HEIGHT="$3"
+
+          export DISPLAY=":$4"
+          export HOME=/root
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+
+          pkill -x xfwm4 2>/dev/null
+          pkill -x xfce4-panel 2>/dev/null
+          pkill -x xfdesktop 2>/dev/null
+          pkill -x Xvfb 2>/dev/null
+          sleep 1
+
+          /usr/local/bin/exe2arm-theme "$DIRECTION"
+          # A fresh profile, so the direction is what a new user would see.
+          rm -rf /root/.config/xfce4/xfconf /root/.config/xfce4/panel
+          mkdir -p /root/.config/xfce4
+          cp -r /etc/xdg/xfce4/xfconf /root/.config/xfce4/xfconf
+          cp -r /etc/xdg/xfce4/panel /root/.config/xfce4/panel 2>/dev/null || true
+
+          Xvfb "$DISPLAY" -screen 0 "${WIDTH}x${HEIGHT}x24" >/tmp/xvfb.log 2>&1 &
+          sleep 3
+          setsid /usr/local/bin/start-desktop.sh >/tmp/desktop.log 2>&1 &
+          sleep 14
+
+          echo "--- processes ---"
+          for p in xfwm4 xfce4-panel xfdesktop; do
+            pgrep -x "$p" >/dev/null && echo "$p up" || echo "$p MISSING"
+          done
+
+          # A file window and a terminal with real output in it.
+          (thunar /root >/dev/null 2>&1 &)
+          sleep 4
+          (xfce4-terminal --geometry=78x18 --command \
+            "bash -lc 'uname -a; echo; hw-detect 2>/dev/null | head -12; echo; df -h / | tail -1'" \
+            >/dev/null 2>&1 &)
+          sleep 9
+
+          echo "--- windows ---"
+          xwininfo -root -tree > /tmp/tree.txt 2>&1 || true
+          grep -vE '^\s+0x[0-9a-f]+ \(has no name\)' /tmp/tree.txt | head -25
+
+          echo "--- decoration height ---"
+          python3 - <<'PY'
+          import re
+          lines = open('/tmp/tree.txt', errors='replace').read().splitlines()
+          for i, line in enumerate(lines):
+              if 'Thunar' in line and 'root -' in line:
+                  m = re.search(r'(\d+)x(\d+)\+', line)
+                  frame_h = int(m.group(2)) if m else None
+                  for follow in lines[i + 1:i + 4]:
+                      if 'has no name' in follow:
+                          m2 = re.search(r'(\d+)x(\d+)\+', follow)
+                          if m2 and frame_h:
+                              print(f"thunar frame {frame_h}px, client {m2.group(2)}px, "
+                                    f"titlebar {frame_h - int(m2.group(2))}px")
+                              break
+                  break
+          else:
+              print("thunar window not found in the tree")
+          PY
+
+          xwd -root -silent > "/tmp/shot-$DIRECTION.xwd" 2>/tmp/xwd.log \
+            || echo "xwd failed: $(cat /tmp/xwd.log)"
+          ls -l "/tmp/shot-$DIRECTION.xwd" 2>/dev/null || echo "no capture"
+
+          pkill -f '/usr/lib/firefox-esr' 2>/dev/null
+          pkill -x thunar 2>/dev/null
+          pkill -x xfce4-terminal 2>/dev/null
+          RENDER
+          sudo chmod +x /mnt/rootfs/tmp/render.sh
 
       - name: Render each direction
         run: |
           set -euo pipefail
+          PORT=94
           for DIRECTION in ${{ inputs.directions }}; do
-            echo "=== $DIRECTION ==="
-            sudo chroot /mnt/rootfs /bin/bash -euo pipefail <<CHROOT
-            export DISPLAY=:95
-            export HOME=/root
-            export XDG_RUNTIME_DIR=/tmp/runtime-root
-            mkdir -p "\$XDG_RUNTIME_DIR"; chmod 700 "\$XDG_RUNTIME_DIR"
-            /usr/local/bin/exe2arm-theme $DIRECTION
-            rm -rf /root/.config/xfce4/xfconf /root/.config/xfce4/panel
-            cp -r /etc/xdg/xfce4/xfconf /root/.config/xfce4/xfconf
-            pkill -x xfwm4 2>/dev/null || true
-            pkill -x xfce4-panel 2>/dev/null || true
-            pkill -x xfdesktop 2>/dev/null || true
-            pkill -x Xvfb 2>/dev/null || true
-            sleep 1
-            Xvfb :95 -screen 0 ${{ inputs.width }}x${{ inputs.height }}x24 >/tmp/xvfb.log 2>&1 &
-            sleep 3
-            setsid /usr/local/bin/start-desktop.sh >/tmp/desktop.log 2>&1 &
-            sleep 12
-            echo "--- processes ---"
-            pgrep -x xfwm4 >/dev/null && echo "xfwm4 up" || echo "xfwm4 MISSING"
-            pgrep -x xfce4-panel >/dev/null && echo "panel up" || echo "panel MISSING"
-            pgrep -x xfdesktop >/dev/null && echo "xfdesktop up" || echo "xfdesktop MISSING"
-            echo "--- panel geometry ---"
-            xwininfo -root -tree 2>/dev/null | grep -i 'xfce4-panel' | head -3
-            # A window and a terminal with something in it.
-            (thunar /root >/dev/null 2>&1 &) || true
-            sleep 3
-            (xfce4-terminal --geometry=76x18 --command \
-               "bash -lc 'uname -a; echo; hw-detect 2>/dev/null | head -12; echo; ls -1 /usr/bin | head -6'" \
-               >/dev/null 2>&1 &) || true
-            sleep 8
-            xwd -root -silent >/tmp/shot-$DIRECTION.xwd 2>/tmp/xwd.log || echo "xwd failed: \$(cat /tmp/xwd.log)"
-            ls -l /tmp/shot-$DIRECTION.xwd 2>/dev/null || echo "no capture"
-            CHROOT
-            # Convert on the runner, where the tools are.
+            PORT=$((PORT + 1))
+            echo "=== $DIRECTION on :$PORT ==="
+            sudo chroot /mnt/rootfs /bin/bash /tmp/render.sh \
+              "$DIRECTION" "${{ inputs.width }}" "${{ inputs.height }}" "$PORT" || true
             if [ -f "/mnt/rootfs/tmp/shot-$DIRECTION.xwd" ]; then
-              (command -v convert >/dev/null && convert "/mnt/rootfs/tmp/shot-$DIRECTION.xwd" "/tmp/$DIRECTION.png") \
-                || (command -v gm >/dev/null && gm convert "/mnt/rootfs/tmp/shot-$DIRECTION.xwd" "/tmp/$DIRECTION.png") \
-                || echo "no converter"
-              ls -l "/tmp/$DIRECTION.png" 2>/dev/null || true
+              convert "/mnt/rootfs/tmp/shot-$DIRECTION.xwd" "/tmp/$DIRECTION.png"
+              identify "/tmp/$DIRECTION.png"
+            else
+              echo "no capture for $DIRECTION" >&2
             fi
           done
 
