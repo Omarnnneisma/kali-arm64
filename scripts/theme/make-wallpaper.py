@@ -182,18 +182,21 @@ def main():
     wide = args.width > args.height
 
     if args.mode == "calm" and wide:
-        # On a wide screen the middle is where windows go, so the mark sits to
-        # one side where it can still be seen behind them.
-        canvas.glow(args.width * 0.24, args.height * 0.44, short * 0.80,
+        # On a wide, short screen the windows open across the top and the dock
+        # owns the bottom centre, so the mark goes low and to the right: below
+        # the window band, clear of the dock, and inside the frame.
+        canvas.glow(args.width * 0.78, args.height * 0.70, short * 0.70,
                     accent, 0.11)
-        canvas.mark(args.width * 0.24, args.height * 0.44, short * 0.34,
+        canvas.mark(args.width * 0.78, args.height * 0.70, short * 0.30,
                     accent, deep, 0.22)
     elif args.mode == "focus" and wide:
-        canvas.glow(args.width * 0.80, args.height * 0.40, short * 0.85,
+        # Same rule as calm: the mark lives where a window does not open, low
+        # and right, above the dock rather than behind the first window.
+        canvas.glow(args.width * 0.78, args.height * 0.66, short * 0.75,
                     accent, 0.13)
-        canvas.mark(args.width * 0.80, args.height * 0.40, short * 0.40,
+        canvas.mark(args.width * 0.78, args.height * 0.66, short * 0.34,
                     accent, deep, 0.18)
-        canvas.band(int(args.height * 0.80), max(2, short // 400), accent, 0.10)
+        canvas.band(int(args.height * 0.90), max(2, short // 400), accent, 0.10)
     elif args.mode == "calm":
         # The mark sits centred and low, with a wide, quiet glow behind it.
         canvas.glow(args.width * 0.5, args.height * 0.46, short * 0.75,

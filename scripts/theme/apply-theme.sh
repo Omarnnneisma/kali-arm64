@@ -67,13 +67,15 @@ rgba() { # hex -> three xfconf doubles
 }
 
 # --- the backdrop ----------------------------------------------------------
-# 1080x2400 for the phone, and the same drawing again at 1280x720 so the guest
-# still looks deliberate when it is opened in a smaller window.
+# The guest is opened forced landscape on his phone, so the wide drawing is
+# made at that shape (1830x824, the panel turned sideways) rather than at a
+# generic 16:9. A picture drawn at the screen's own shape needs no cropping,
+# and the mark stays where it was put.
 python3 "$DRAWER" --mode "$DIRECTION" \
   --width 1080 --height 2400 --out "$WALLPAPER" \
   --accent "$ACCENT" --accent-deep "$ACCENT_DEEP" --bg "$BG" --bg2 "$SURFACE2"
 python3 "$DRAWER" --mode "$DIRECTION" \
-  --width 1280 --height 720 --out "$BG_DIR/exe2arm-$DIRECTION-wide.png" \
+  --width 1830 --height 824 --out "$BG_DIR/exe2arm-$DIRECTION-wide.png" \
   --accent "$ACCENT" --accent-deep "$ACCENT_DEEP" --bg "$BG" --bg2 "$SURFACE2"
 
 # The mark on its own: the same four-pane window the app's icon uses.
