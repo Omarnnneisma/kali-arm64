@@ -148,6 +148,16 @@ jobs:
               print("thunar window not found in the tree")
           PY
 
+          echo "--- who is still alive ---"
+          ps -eo pid,comm 2>/dev/null | grep -E 'xfdesktop|terminal|thunar|xfwm4|panel' | head -10
+          echo "--- xfdesktop, run by hand, for its own words ---"
+          timeout 6 xfdesktop --reload >/tmp/xfd.log 2>&1 || true
+          head -10 /tmp/xfd.log 2>/dev/null || echo "no xfdesktop output"
+          echo "--- the image it should show ---"
+          ls -l "/usr/share/backgrounds/exe2arm-$DIRECTION.png" 2>&1
+          echo "--- the root window property ---"
+          xprop -root _XROOTPMAP_ID 2>/dev/null || echo "no root pixmap property"
+
           xwd -root -silent > "/tmp/shot-$DIRECTION.xwd" 2>/tmp/xwd.log \
             || echo "xwd failed: $(cat /tmp/xwd.log)"
           ls -l "/tmp/shot-$DIRECTION.xwd" 2>/dev/null || echo "no capture"
