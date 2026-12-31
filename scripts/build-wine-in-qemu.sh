@@ -75,8 +75,10 @@ log "fetching the Kali archive keyring"
 KEYRING_DIR="$WORK/keyring"
 mkdir -p "$KEYRING_DIR"
 curl -sSfL -o "$WORK/Packages.gz" "$MIRROR/dists/$SUITE/main/binary-arm64/Packages.gz"
+# No early exit in the awk: a reader that closes the pipe makes gzip fail, and
+# with pipefail set that failure is the whole build's.
 KEYRING_URL="$(gzip -dc "$WORK/Packages.gz" \
-  | awk '/^Package: kali-archive-keyring$/{f=1} f&&/^Filename: /{print $2; exit}')"
+  | awk '/^Package: kali-archive-keyring$/{f=1} f&&/^Filename: /&&!done{print $2; done=1}')"
 [ -n "$KEYRING_URL" ] || die "cannot find kali-archive-keyring in $MIRROR"
 curl -sSfL -o "$WORK/kali-archive-keyring.deb" "$MIRROR/$KEYRING_URL"
 dpkg-deb -x "$WORK/kali-archive-keyring.deb" "$KEYRING_DIR"
