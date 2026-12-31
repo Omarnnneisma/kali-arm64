@@ -50,4 +50,20 @@ for prop in $(printf '%s\n' "$CHANNEL_LIST" | grep -E '/backdrop/screen[0-9]+/mo
   set_prop "$prop" 5
 done
 
-echo "wallpaper set on $SET_COUNT screen(s): $IMAGE"
+# xfdesktop reads the property, but in this image it can hold the desktop
+# manager selection and still paint nothing (its image loader falls back when
+# its sandbox is unavailable). Painting the root window directly is the
+# guarantee, and it is what a user sees either way.
+PAINTED="no"
+if command -v feh >/dev/null 2>&1 && [ -n "${DISPLAY:-}" ]; then
+  if feh --no-fehbg --bg-fill "$IMAGE" >/dev/null 2>&1; then
+    PAINTED="feh"
+  fi
+fi
+
+if [ "$PAINTED" = "no" ] && command -v xfdesktop >/dev/null 2>&1; then
+  xfdesktop --reload >/dev/null 2>&1 || true
+  PAINTED="xfdesktop-reload"
+fi
+
+echo "wallpaper set on $SET_COUNT screen(s), painted by $PAINTED: $IMAGE"

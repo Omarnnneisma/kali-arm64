@@ -283,6 +283,10 @@ jobs:
           sudo tar -C /mnt/rootfs-smoke -xJf "out/${ROOTFS_ASSET}"
           ROOTFS_DIR=/mnt/rootfs-smoke
           sudo mount --bind /dev "$ROOTFS_DIR/dev"
+          # A terminal needs a pty; without /dev/pts the check would fail for
+          # the environment's sake rather than the image's.
+          sudo mount --bind /dev/pts "$ROOTFS_DIR/dev/pts" 2>/dev/null \
+            || sudo mount -t devpts devpts "$ROOTFS_DIR/dev/pts" || true
           sudo mount --bind /proc "$ROOTFS_DIR/proc"
           sudo chroot "$ROOTFS_DIR" /bin/bash -euo pipefail <<'CHROOT'
           echo "--- wine in the image ---"

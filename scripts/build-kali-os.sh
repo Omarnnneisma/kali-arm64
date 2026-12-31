@@ -164,7 +164,7 @@ xfce4 xfce4-goodies xfce4-terminal thunar thunar-archive-plugin
 thunar-volman xfce4-taskmanager xfce4-pulseaudio-plugin
 desktop-file-utils shared-mime-info xdg-utils x11-xserver-utils
 xserver-xorg-core xserver-xorg-video-dummy xinit
-kali-themes xfce4-whiskermenu-plugin gnome-themes-extra xvfb x11-utils x11-apps
+kali-themes xfce4-whiskermenu-plugin gnome-themes-extra xvfb x11-utils x11-apps feh bubblewrap
 "
 
 # A desktop without a browser and without a way to open a document is not a
