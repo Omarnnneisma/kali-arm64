@@ -87,10 +87,27 @@ jobs:
           done
           xwininfo -root -tree | head -12 || true
 
+          # xfdesktop holds the desktop manager selection and repaints the root
+          # window with its own empty pixmap, so it wins over feh. Stop it, and
+          # let the thing that actually paints own the root window.
+          echo "--- stopping xfdesktop so feh's wallpaper survives ---"
+          pkill -x xfdesktop 2>/dev/null || true
+          sleep 1
+          sudo chroot /mnt/rootfs /bin/bash -lc "
+            export DISPLAY=127.0.0.1:95 HOME=/root
+            /usr/local/bin/exe2arm-wallpaper || true
+          " || true
+          sleep 2
+          xprop -root _XROOTPMAP_ID 2>/dev/null || true
+
           # A file window and a terminal with real output in it.
           sudo chroot /mnt/rootfs /bin/bash -lc "
             export DISPLAY=127.0.0.1:95 HOME=/root
-            (xfce4-terminal --geometry=70x16 --title exe2arm --command \"bash -lc 'uname -a; echo; hw-detect 2>/dev/null | head -12; echo; df -h / | tail -1'\" >/tmp/term.log 2>&1 &) || true
+            # Plain launch first: if a bare terminal window appears and one
+            # with a command does not, the command form is the broken part.
+            (xfce4-terminal --geometry=70x16 --title exe2arm >/tmp/term-plain.log 2>&1 &) || true
+            sleep 5
+            (xfce4-terminal --geometry=70x16 --title exe2arm-cmd --command \"bash -lc 'uname -a; hw-detect 2>/dev/null | head -8'\" >/tmp/term.log 2>&1 &) || true
             sleep 5
             (thunar /root >/dev/null 2>&1 &) || true
           " || true
