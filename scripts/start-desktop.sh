@@ -13,6 +13,26 @@
 set -euo pipefail
 
 export DISPLAY="${1:-${DISPLAY:-:0}}"
+
+# Who this session is, before anything asks.
+#
+# The app starts this script as a normal user with env -i, so HOME, USER and
+# LOGNAME may be absent or may point at a home this user cannot write. hw-detect
+# writes per-user configuration and every XDG lookup reads these, so they are
+# settled here, from the passwd entry for this uid, rather than assumed.
+if [ -z "${HOME:-}" ] || [ ! -w "${HOME:-/nonexistent}" ]; then
+  home_from_passwd="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)"
+  if [ -n "$home_from_passwd" ] && [ -d "$home_from_passwd" ] && [ -w "$home_from_passwd" ]; then
+    HOME="$home_from_passwd"
+  else
+    HOME="/tmp/home-$(id -u)"
+    mkdir -p "$HOME" 2>/dev/null || true
+  fi
+  export HOME
+fi
+USER="$(id -un 2>/dev/null || echo "${USER:-user}")"; export USER
+LOGNAME="${LOGNAME:-$USER}"; export LOGNAME
+
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-$USER}"
 mkdir -p "$XDG_RUNTIME_DIR"
 chmod 0700 "$XDG_RUNTIME_DIR"
@@ -31,10 +51,23 @@ if [ -r /etc/hostname ]; then
 fi
 
 # --- hardware ---------------------------------------------------------------
+# hw-detect runs after HOME, USER and LOGNAME are set above, and its own words
+# are kept: a probe whose failure is thrown away is a probe nobody can debug
+# from the device. Quiet means one line, not silence.
 if command -v hw-detect >/dev/null 2>&1; then
-  log "probing hardware"
-  eval "$(hw-detect --export 2>/dev/null || true)"
-  hw-detect --apply 2>/dev/null || true
+  log "probing hardware as $USER (home $HOME)"
+  if export_out="$(hw-detect --export 2>&1)"; then
+    eval "$export_out" || log "hw-detect --export printed something that would not evaluate"
+  else
+    log "hw-detect --export failed: $(printf '%s' "$export_out" | tail -1)"
+  fi
+  if apply_out="$(hw-detect --apply 2>&1)"; then
+    printf '%s\n' "$apply_out" | while IFS= read -r line; do
+      [ -n "$line" ] && log "$line"
+    done
+  else
+    log "hw-detect --apply failed: $(printf '%s' "$apply_out" | tail -1)"
+  fi
 else
   log "hw-detect not found; using defaults"
 fi
