@@ -66,7 +66,7 @@ jobs:
           WIDTH="$2"
           HEIGHT="$3"
 
-          export DISPLAY=":$4"
+          export DISPLAY="127.0.0.1:$4"
           export HOME=/root
           export XDG_RUNTIME_DIR=/tmp/runtime-root
           mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
@@ -84,7 +84,9 @@ jobs:
           cp -r /etc/xdg/xfce4/xfconf /root/.config/xfce4/xfconf
           cp -r /etc/xdg/xfce4/panel /root/.config/xfce4/panel 2>/dev/null || true
 
-          Xvfb "$DISPLAY" -screen 0 "${WIDTH}x${HEIGHT}x24" >/tmp/xvfb.log 2>&1 &
+          # The X server is the runner's; the guest connects to it over
+          # loopback. Capturing from outside is what makes the picture and the
+          # window list describe the same screen.
           sleep 3
           setsid /usr/local/bin/start-desktop.sh >/tmp/desktop.log 2>&1 &
           sleep 14
@@ -148,7 +150,6 @@ jobs:
           xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitor0/workspace0/last-image -s "$IMG" 2>&1 || true
           xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitor0/workspace0/image-style -s 5 2>&1 || true
           sleep 4
-          xwd -root -silent > "/tmp/manual-$DIRECTION.xwd" 2>/dev/null || true
 
           echo "--- windows ---"
           xwininfo -root -tree > /tmp/tree.txt 2>&1 || true
@@ -188,9 +189,7 @@ jobs:
           echo "--- the root window property ---"
           xprop -root _XROOTPMAP_ID 2>/dev/null || echo "no root pixmap property"
 
-          xwd -root -silent > "/tmp/shot-$DIRECTION.xwd" 2>/tmp/xwd.log \
-            || echo "xwd failed: $(cat /tmp/xwd.log)"
-          ls -l "/tmp/shot-$DIRECTION.xwd" 2>/dev/null || echo "no capture"
+          echo "capture happens on the runner, over loopback"
 
           pkill -f '/usr/lib/firefox-esr' 2>/dev/null
           pkill -x thunar 2>/dev/null
@@ -205,17 +204,17 @@ jobs:
           for DIRECTION in ${{ inputs.directions }}; do
             PORT=$((PORT + 1))
             echo "=== $DIRECTION on :$PORT ==="
+            Xvfb ":$PORT" -screen 0 "${{ inputs.width }}x${{ inputs.height }}x24" \
+              -listen tcp -ac >/tmp/xvfb-$DIRECTION.log 2>&1 &
+            XVFB_PID=$!
+            sleep 3
             sudo chroot /mnt/rootfs /bin/bash /tmp/render.sh \
               "$DIRECTION" "${{ inputs.width }}" "${{ inputs.height }}" "$PORT" || true
-            if [ -f "/mnt/rootfs/tmp/shot-$DIRECTION.xwd" ]; then
-              convert "/mnt/rootfs/tmp/shot-$DIRECTION.xwd" "/tmp/$DIRECTION.png"
-              identify "/tmp/$DIRECTION.png"
-            else
-              echo "no capture for $DIRECTION" >&2
-            fi
-            if [ -f "/mnt/rootfs/tmp/manual-$DIRECTION.xwd" ]; then
-              convert "/mnt/rootfs/tmp/manual-$DIRECTION.xwd" "/tmp/$DIRECTION-manual.png"
-            fi
+            DISPLAY=127.0.0.1:$PORT xwd -root -silent > "/tmp/$DIRECTION.xwd" \
+              && convert "/tmp/$DIRECTION.xwd" "/tmp/$DIRECTION.png" \
+              && identify "/tmp/$DIRECTION.png"
+            DISPLAY=127.0.0.1:$PORT xwininfo -root -tree | head -12 || true
+            kill $XVFB_PID 2>/dev/null || true
           done
 
       - name: Upload the renders
