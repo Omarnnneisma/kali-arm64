@@ -3,6 +3,29 @@
 What changed in the image and how it was proven. Each entry is one improvement
 cycle: one real weakness, fixed and checked, not just present.
 
+## Cycle 4 — the programs a person opens first
+
+**Weakness.** The desktop had no browser and no office suite. The "web browser"
+menu entry pointed at nothing, and a document could not be opened at all. A
+workstation without those two is not usable for ordinary work, whatever else is
+installed.
+
+**What changed.**
+- `firefox-esr` is installed and set as the default handler for `http`,
+  `https`, `text/html` and as the default web browser, so a link opens it.
+- `libreoffice-writer`, `libreoffice-calc` and `libreoffice-gtk3` are installed,
+  and the office formats point at them by default.
+- The build now fails if `firefox-esr` or `libreoffice` is missing, or if the
+  `firefox-esr.desktop`, `libreoffice-writer.desktop` or
+  `libreoffice-calc.desktop` menu entry is missing or points at a binary that is
+  not in the image.
+
+**Proof.** The CI session test prints the version each program reports when it
+is run, resolves every one of those menu entries to its binary, prints the
+default web browser, and lists every menu entry in the image that points at
+nothing. A run where the browser or the office suite is missing, or where their
+menu entries do not resolve, fails the build.
+
 ## Cycle 3 — the image knows which GPU it has, and says so
 
 **Weakness.** The image carried Mesa and Vulkan but nothing connected them to a

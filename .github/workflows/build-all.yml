@@ -366,6 +366,42 @@ jobs:
             || { echo "Vulkan has no usable device in the image" >&2; FAILED=1; }
           [ "$FAILED" = "0" ] || exit 1
           echo "graphics verified: the stack renders, and the image tells the truth about the GPU"
+          echo "--- the programs a person opens first ---"
+          for b in firefox-esr libreoffice lowriter localc; do
+            printf '%-14s %s\n' "$b" "$(command -v $b || echo MISSING)"
+          done
+          echo "firefox:    $(firefox-esr --version 2>&1 | head -1)"
+          echo "office:     $(libreoffice --version 2>&1 | head -1)"
+          for d in firefox-esr.desktop libreoffice-writer.desktop libreoffice-calc.desktop; do
+            entry="/usr/share/applications/$d"
+            if [ ! -f "$entry" ]; then
+              echo "$d is missing from the menu" >&2; FAILED=1; continue
+            fi
+            exec_line="$(awk -F= '/^Exec=/{print $2; exit}' "$entry")"
+            binary="$(printf '%s' "$exec_line" | sed 's/^env //; s/%[a-zA-Z]//g' | awk '{print $1}')"
+            if command -v "$binary" >/dev/null 2>&1 || [ -x "$binary" ]; then
+              printf '%-28s %s -> %s\n' "$d" "$exec_line" "ok"
+            else
+              printf '%-28s %s -> %s\n' "$d" "$exec_line" "DANGLING" >&2
+              FAILED=1
+            fi
+          done
+          echo "--- the default browser a link would open ---"
+          xdg-settings get default-web-browser 2>/dev/null || echo "not set"
+          echo "--- every menu entry that points at nothing ---"
+          DANGLING=0
+          for f in /usr/share/applications/*.desktop; do
+            exec_line="$(awk -F= '/^Exec=/{print $2; exit}' "$f")"
+            [ -n "$exec_line" ] || continue
+            binary="$(printf '%s' "$exec_line" | sed 's/^env //; s/%[a-zA-Z]//g' | awk '{print $1}')"
+            case "$binary" in
+              /*) [ -x "$binary" ] || { echo "  $(basename "$f") -> $binary"; DANGLING=$((DANGLING+1)); } ;;
+              *) command -v "$binary" >/dev/null 2>&1 || { echo "  $(basename "$f") -> $binary"; DANGLING=$((DANGLING+1)); } ;;
+            esac
+          done
+          echo "menu entries pointing at nothing: $DANGLING"
+          [ "$FAILED" = "0" ] || exit 1
+          echo "apps verified: the browser and the office suite run, and their menu entries resolve"
           CHROOT
           sudo umount -lf "$ROOTFS_DIR/dev" || true
           sudo umount -lf "$ROOTFS_DIR/proc" || true

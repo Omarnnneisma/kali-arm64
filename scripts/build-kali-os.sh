@@ -167,6 +167,13 @@ xserver-xorg-core xserver-xorg-video-dummy xinit
 kali-themes xfce4-whiskermenu-plugin gnome-themes-extra xvfb x11-utils
 "
 
+# A desktop without a browser and without a way to open a document is not a
+# workstation, whatever else is on it.
+PKGS_APPS="
+firefox-esr
+libreoffice-writer libreoffice-calc libreoffice-gtk3
+"
+
 PKGS_DRIVERS="
 mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 libgles2
 vulkan-tools libvulkan1 mesa-vulkan-drivers
@@ -185,7 +192,7 @@ metasploit-framework
 # heredoc inserts a variable's value literally, newlines and all, so they have to
 # be flattened first: otherwise the chroot script receives "nmap sqlmap ..." as
 # its own line and tries to run nmap as a command.
-PKGS_WANTED_FLAT="$(printf '%s' "$PKGS_ESSENTIALS $PKGS_DESKTOP $PKGS_DRIVERS" | tr '\n' ' ')"
+PKGS_WANTED_FLAT="$(printf '%s' "$PKGS_ESSENTIALS $PKGS_DESKTOP $PKGS_DRIVERS $PKGS_APPS" | tr '\n' ' ')"
 PKGS_ARSENAL_FLAT="$(printf '%s' "$PKGS_ARSENAL" | tr '\n' ' ')"
 
 log "installing packages (apt inside the chroot)"
@@ -603,6 +610,15 @@ chroot "$ROOTFS" /bin/bash -euo pipefail <<'CHROOT'
 update-mime-database /usr/share/mime >/dev/null 2>&1 || true
 update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
 xdg-mime default wine-exe.desktop application/x-ms-dos-executable 2>/dev/null || true
+# The browser is what the "web browser" menu entry opens, so it has to be the
+# default handler for a link, not merely installed.
+xdg-settings set default-web-browser firefox-esr.desktop >/dev/null 2>&1 || true
+xdg-mime default firefox-esr.desktop x-scheme-handler/http >/dev/null 2>&1 || true
+xdg-mime default firefox-esr.desktop x-scheme-handler/https >/dev/null 2>&1 || true
+xdg-mime default firefox-esr.desktop text/html >/dev/null 2>&1 || true
+xdg-mime default libreoffice-writer.desktop application/msword >/dev/null 2>&1 || true
+xdg-mime default libreoffice-writer.desktop application/vnd.oasis.opendocument.text >/dev/null 2>&1 || true
+xdg-mime default libreoffice-calc.desktop application/vnd.oasis.opendocument.spreadsheet >/dev/null 2>&1 || true
 # Build the font, icon and linker caches now rather than on the phone's first
 # start: that is most of the difference between a slow and a quick session.
 fc-cache -f >/dev/null 2>&1 || true
@@ -621,6 +637,24 @@ done
 [ -d "$ROOTFS/usr/share/themes/Kali-Dark" ] || die "Kali-Dark theme is not in the image"
 [ -d "$ROOTFS/usr/share/icons/Flat-Remix-Blue-Dark" ] || die "the dark icon theme is not in the image"
 [ -s "$ROOTFS/usr/share/backgrounds/exe2arm-dark.png" ] || die "the wallpaper was not generated"
+
+# A browser and an office suite are the two things a person opens first, so
+# check them by name after the install rather than trusting the package list.
+log "checking the programs a person would look for"
+[ -x "$ROOTFS/usr/bin/firefox-esr" ] || die "firefox-esr is not in the image"
+[ -x "$ROOTFS/usr/bin/libreoffice" ] || die "libreoffice is not in the image"
+for app in firefox-esr.desktop libreoffice-writer.desktop libreoffice-calc.desktop; do
+  entry="$ROOTFS/usr/share/applications/$app"
+  [ -f "$entry" ] || die "the menu has no $app, so nothing would launch"
+  exec_line="$(awk -F= '/^Exec=/{print $2; exit}' "$entry")"
+  binary="$(printf '%s' "$exec_line" | sed 's/^env //; s/%[a-zA-Z]//g' | awk '{print $1}')"
+  case "$binary" in
+    /*) [ -x "$ROOTFS$binary" ] || die "$app points at $binary, which is not in the image" ;;
+    *) [ -n "$binary" ] || die "$app has no Exec line"
+       ls "$ROOTFS"/usr/bin/"$binary" "$ROOTFS"/usr/local/bin/"$binary" >/dev/null 2>&1 \
+         || die "$app points at $binary, which is not in the image" ;;
+  esac
+done
 
 # xfconfd is started by D-Bus through a service file. Without it xfce4-session
 # gives up before the panel ever appears.
