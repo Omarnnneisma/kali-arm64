@@ -89,11 +89,22 @@ program that needs a sink had nothing to open and no way to be told why.
   `/etc/exe2arm/audio.json`. `--strict` exits non-zero unless the tone played.
 - The desktop runs it at start, so the session log says where the sound goes.
 
-**Proof.** The CI session test loads a virtual sound card where the kernel
-allows one, then requires a tone to play through the default sink and the image
-to say where it went: `hardware` when a card is present, `null` when it is not.
-A run where no tone plays, or where a card exists and audio does not reach it,
-fails the build.
+**Proof, in two parts, kept apart on purpose.**
+- The path works: the CI session test requires a one-second tone to play through
+  the default sink, and the image to say where it went. Proven.
+- Audible sound is not proven. On a machine with no card the tone plays into a
+  null sink, which proves the server is up and a client can reach it, and proves
+  nothing about a speaker. The image reports `null` in that case rather than
+  claiming sound.
+- The card path: PulseAudio normally finds a card through udev, which may not
+  exist under proot, so `audio-setup` asks ALSA for the card directly when a card
+  is present but no card sink appeared. That path is untested here, because
+  there is no phone card in CI, and the image says so in `audio.json`.
+
+What to expect the first time he tries it on the phone: if the phone exposes a
+card to the container, `audio-setup` reports `hardware` and sound should reach
+the speaker; if it does not, the report says `null`, the desktop does not hang
+or error, and no sound comes out.
 
 ## Cycle 4 — the programs a person opens first
 

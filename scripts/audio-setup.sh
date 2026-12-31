@@ -59,6 +59,23 @@ if command -v pactl >/dev/null 2>&1; then
   fi
 fi
 
+# --- 2b. a card with no sink gets one --------------------------------------
+# PulseAudio normally finds a card through udev. Under proot there may be no
+# udev at all, so a phone that does expose a card could still show no sink.
+# When that happens, ask ALSA for the card directly.
+if [ -n "$CARDS" ] && [ -n "$SERVER" ]; then
+  case "$SINKS" in
+    *alsa_output*) ;;
+    *)
+      pactl load-module module-alsa-sink device=hw:0,0 sink_name=card0 \
+        >/tmp/pactl-card 2>&1 || true
+      SINKS=$(pactl list short sinks 2>/dev/null | awk '{print $2}' | tr '\n' ' ')
+      SINKS=$(echo "$SINKS" | sed 's/ *$//')
+      DEFAULT_SINK=$(pactl info 2>/dev/null | sed -n 's/^Default Sink: *//p' | head -1)
+      ;;
+  esac
+fi
+
 # --- 3. does a tone actually play ------------------------------------------
 TONE="not tested"
 if [ -z "${NOTONE:-}" ] && [ -n "$DEFAULT_SINK" ] && command -v speaker-test >/dev/null 2>&1; then
