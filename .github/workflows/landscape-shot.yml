@@ -90,6 +90,24 @@ jobs:
           # xfdesktop holds the desktop manager selection and repaints the root
           # window with its own empty pixmap, so it wins over feh. Stop it, and
           # let the thing that actually paints own the root window.
+          echo "--- is the wallpaper file readable by a normal image tool ---"
+          identify "/mnt/rootfs/usr/share/backgrounds/exe2arm-calm.png" 2>&1 | head -2 || true
+          echo "--- can anything paint the root window at all ---"
+          sudo chroot /mnt/rootfs /bin/bash -lc "
+            export DISPLAY=127.0.0.1:95
+            xsetroot -solid '#203040' 2>&1 | head -2 || echo 'xsetroot missing'
+          " || true
+          sleep 2
+          xwd -root -silent > /tmp/solid.xwd 2>/dev/null && convert /tmp/solid.xwd /tmp/solid.png && echo "solid capture taken"
+          echo "--- feh, with its own words ---"
+          sudo chroot /mnt/rootfs /bin/bash -lc "
+            export DISPLAY=127.0.0.1:95
+            feh --no-fehbg --bg-fill /usr/share/backgrounds/exe2arm-calm.png 2>&1 | head -5
+            echo \"feh exit: \$?\"
+          " || true
+          sleep 2
+          xwd -root -silent > /tmp/feh.xwd 2>/dev/null && convert /tmp/feh.xwd /tmp/feh.png && echo "feh capture taken"
+
           echo "--- stopping xfdesktop so feh's wallpaper survives ---"
           pkill -x xfdesktop 2>/dev/null || true
           sleep 1
@@ -124,5 +142,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: capture
-          path: /tmp/${{ inputs.label }}.png
+          path: |
+            /tmp/${{ inputs.label }}.png
+            /tmp/solid.png
+            /tmp/feh.png
           if-no-files-found: error
