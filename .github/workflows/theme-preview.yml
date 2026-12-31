@@ -111,14 +111,36 @@ jobs:
           sleep 2
 
           # A terminal with real output in it, then a file window beside it.
-          (xfce4-terminal --geometry=70x16 --title "exe2arm" --command \
+          # Wait for the window rather than sleeping and hoping: a mapped
+          # window is the only proof the terminal came up.
+          xfce4-terminal --geometry=70x16 --title "exe2arm" --command \
             "bash -lc 'uname -a; echo; hw-detect 2>/dev/null | head -10; echo; df -h / | tail -1'" \
-            >/tmp/term.log 2>&1 &)
-          sleep 6
-          (thunar /root >/tmp/thunar.log 2>&1 &)
-          sleep 6
-          echo "--- terminal log ---"
+            >/tmp/term.log 2>&1 &
+          TERM_PID=$!
+          TERM_UP=no
+          for i in $(seq 1 30); do
+            sleep 1
+            if xwininfo -root -tree 2>/dev/null | grep -qi 'exe2arm\|Terminal'; then TERM_UP=yes; break; fi
+            kill -0 "$TERM_PID" 2>/dev/null || break
+          done
+          echo "terminal window: $TERM_UP (process $TERM_PID alive: $(kill -0 "$TERM_PID" 2>/dev/null && echo yes || echo no))"
           head -5 /tmp/term.log 2>/dev/null || true
+
+          thunar /root >/tmp/thunar.log 2>&1 &
+          for i in $(seq 1 20); do
+            sleep 1
+            xwininfo -root -tree 2>/dev/null | grep -qi 'Thunar' && break
+          done
+          echo "--- window list at capture time ---"
+          xwininfo -root -tree 2>/dev/null | grep -vE '^\s+0x[0-9a-f]+ \(has no name\)' | head -15 || true
+
+          echo "--- set the wallpaper by hand, to separate config from painting ---"
+          IMG="/usr/share/backgrounds/exe2arm-$DIRECTION.png"
+          ls -l "$IMG" 2>&1
+          xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitor0/workspace0/last-image -s "$IMG" 2>&1 || true
+          xfconf-query -c xfce4-desktop -p /backdrop/screen0/monitor0/workspace0/image-style -s 5 2>&1 || true
+          sleep 4
+          xwd -root -silent > "/tmp/manual-$DIRECTION.xwd" 2>/dev/null || true
 
           echo "--- windows ---"
           xwininfo -root -tree > /tmp/tree.txt 2>&1 || true
@@ -182,6 +204,9 @@ jobs:
               identify "/tmp/$DIRECTION.png"
             else
               echo "no capture for $DIRECTION" >&2
+            fi
+            if [ -f "/mnt/rootfs/tmp/manual-$DIRECTION.xwd" ]; then
+              convert "/mnt/rootfs/tmp/manual-$DIRECTION.xwd" "/tmp/$DIRECTION-manual.png"
             fi
           done
 
