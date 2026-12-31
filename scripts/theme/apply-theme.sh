@@ -221,6 +221,9 @@ build_panels() {
   done
 
   {
+    # Close the panels array before the plugins property: leaving it open makes
+    # the file unparseable, and the panel then silently starts with nothing.
+    echo '  </property>'
     echo '  <property name="plugins" type="empty">'
     printf '%s\n' "$plugins_xml"
     echo '  </property>'

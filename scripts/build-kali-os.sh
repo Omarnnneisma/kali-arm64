@@ -525,6 +525,25 @@ if [ -d "$THEME_DIR" ]; then
   EXE2ARM_THEME="${EXE2ARM_THEME:-calm}"
   bash "$THEME_DIR/apply-theme.sh" "$EXE2ARM_THEME" "$ROOTFS" \
     || die "the $EXE2ARM_THEME theme did not apply"
+  # An unparseable panel file is invisible: the panel starts with nothing on it
+  # and the desktop looks bare. Parse every config the theme wrote, and insist
+  # the panel actually has a panel with plugins in it.
+  python3 - "$ROOTFS" <<'PYCHECK'
+import glob, sys, xml.etree.ElementTree as ET
+root = sys.argv[1]
+files = glob.glob(f"{root}/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/*.xml")
+files.append(f"{root}/etc/xdg/xfce4/panel/default.xml")
+for path in files:
+    try:
+        ET.parse(path)
+    except Exception as error:
+        sys.exit(f"theme wrote invalid XML at {path}: {error}")
+panel = ET.parse(f"{root}/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml")
+ids = panel.findall(".//property[@name='plugin-ids']/value")
+if len(ids) < 2:
+    sys.exit("the panel config has no plugins, so the desktop would come up bare")
+print(f"theme config is valid: {len(files)} files, {len(ids)} panel plugins")
+PYCHECK
   log "applied the $EXE2ARM_THEME theme"
 fi
 
