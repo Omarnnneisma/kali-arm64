@@ -23,6 +23,10 @@ on:
       label:
         type: string
         default: 'landscape'
+      direction:
+        description: 'Optional theme direction: calm, technical, focus, or none'
+        type: string
+        default: 'none'
 
 permissions:
   contents: read
